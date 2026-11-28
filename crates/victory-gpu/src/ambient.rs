@@ -280,6 +280,7 @@ void keep(uint3 at : SV_DispatchThreadID) {
         // Wine's compiler lacks).
         c = any((asuint(c) & 0x7f800000u) == 0x7f800000u) ? 0.0 : c;
         // Lamps and glints count, but not for everything.
+        c = min(c, float3(30.0, 30.0, 30.0));
         sum += c / max(1.0, dot(c, LUMA) / 20.0);
     }
     cells[at.y * CX + at.x] = float4(sum / 25.0, 1.0);
@@ -295,7 +296,8 @@ void mean() {
     // followed at once, as a new room is.)
     float a = max(dot(now, LUMA), 1e-5), b = max(dot(was.rgb, LUMA), 1e-5);
     float share = (jump > 0.0 && max(a / b, b / a) > jump) ? 1.0 : follow;
-    cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, share) : now, 1.0);
+    float3 updated = was.a > 0.0 ? lerp(was.rgb, now, share) : now;
+    cells[CELLS] = float4(min(updated, 2.0), 1.0);
 }
 #endif
 
@@ -363,6 +365,7 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
         float far = float(at.z) / float(d);
         cap = air * lerp(dot(cells[CELLS].rgb, LUMA), dot(seen_there, LUMA), far);
     }
+    cap = min(cap, 0.5);
     float3 c = scattered[at];
     // A NaN or infinity in the air is summed along every view ray through
     // it: black or white patches floating in the room (tested as in `keep`).
@@ -385,7 +388,8 @@ void clear_march(uint3 at : SV_DispatchThreadID) {
     float4 c = marched[at.xy];
     // (NaN or infinity: tested as in `keep`.)
     if (any((asuint(c.rgb) & 0x7f800000u) == 0x7f800000u)) { marched[at.xy] = float4(0.0, 0.0, 0.0, c.a); return; }
-    float cap = air * dot(cells[CELLS].rgb, LUMA);
+    float mean_luma = constant > 0.0 ? constant : dot(cells[CELLS].rgb, LUMA);
+    float cap = air * mean_luma;
     float has = dot(c.rgb, LUMA);
     if (has > cap) marched[at.xy] = float4(c.rgb * (cap / has), c.a);
 }
@@ -472,7 +476,12 @@ void raise(uint3 at : SV_DispatchThreadID) {
     float top = max(dot(found, LUMA) * most, 1e-6);
     float has = dot(was, LUMA);
     was *= min(1.0, top / max(has, 1e-6));
-    light[p] = pack(max(was, found));
+    // On indoor surfaces and characters (z < 100m), CS_ScreenProbes_TemporalResolve
+    // without ray tracing leaves uninitialized probe tile blocks (the blocky square
+    // artifacts on faces and hair). The clean indirect estimate `found` replaces them.
+    // Distant sky / outdoor horizon (z > 250m) blends in `was` to retain sky luminance.
+    float sky = saturate((c.z - 100.0) / 150.0);
+    light[p] = pack(lerp(found, max(was, found), sky));
 }
 #endif
 "#;
