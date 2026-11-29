@@ -413,6 +413,11 @@ pub(crate) fn texture_room() -> u64 {
     (lock(&TEXTURES).blocks() as u64 * BLOCK).saturating_sub(HELD.load(Ordering::Relaxed))
 }
 
+/// Bytes of the card's memory in texture blocks.
+pub(crate) fn texture_block_bytes() -> u64 {
+    lock(&TEXTURES).blocks() as u64 * BLOCK
+}
+
 /// For the memory line: blocks of textures and of staging buffers, in MiB.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn memory() -> [u64; 2] {
@@ -529,9 +534,22 @@ fn made_now(texture: &ID3D12Resource) {
     recent.push_back((texture.as_raw() as usize, now));
 }
 
+/// The private data a texture in a block carries: what gives its piece back.
+const KEY: GUID = GUID::from_u128(0x6f0e2f0c_5a59_4b1e_9a3f_7f4d2c9be713);
+
+/// Whether `texture` lies in a block (made by [`texture`]), so it may lie
+/// where another texture did. One of its own (larger than the pool takes,
+/// or refused by it) is a committed resource, and an aliasing barrier on
+/// one of those is invalid: the list does not close (`E_INVALIDARG` at
+/// start with 16 MiB blocks, where textures over 8 MiB are their own).
+pub(crate) fn in_block(texture: &ID3D12Resource) -> bool {
+    let mut size = 0u32;
+    // SAFETY: a size query (no data written) of a live resource.
+    unsafe { texture.GetPrivateData(&KEY, &mut size, None) }.is_ok()
+}
+
 /// Makes `texture` give `piece` back when the last reference to it goes.
 fn give_back_with(texture: &ID3D12Resource, piece: Piece) {
-    const KEY: GUID = GUID::from_u128(0x6f0e2f0c_5a59_4b1e_9a3f_7f4d2c9be713);
     let made = Box::into_raw(Box::new(Reclaim { methods: &RECLAIM.0, references: AtomicU32::new(1), piece }));
     // SAFETY: a COM object of ours with one reference, which this takes and
     // drops at the end; the texture takes its own.
@@ -562,10 +580,12 @@ pub(crate) unsafe fn texture(
     // (the top mip is 64 KiB at most): 64 KiB each otherwise.
     // SAFETY: the caller's description.
     let mut d = unsafe { *desc };
-    d.Alignment = u64::from(D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT);
+    d.Alignment = if small_alignment_might_fit(&d) {
+        u64::from(D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT)
+    } else { 0 };
     // SAFETY: plain queries.
     let mut info = unsafe { device.GetResourceAllocationInfo(0, &[d]) };
-    if info.SizeInBytes == u64::MAX || info.Alignment != d.Alignment {
+    if d.Alignment != 0 && (info.SizeInBytes == u64::MAX || info.Alignment != d.Alignment) {
         d.Alignment = 0;
         info = unsafe { device.GetResourceAllocationInfo(0, &[d]) };
     }
@@ -630,9 +650,88 @@ pub(crate) unsafe fn texture(
     }
 }
 
+/// Rule out only descriptions that cannot use 4 KiB alignment. For the
+/// remaining cases the driver still decides, including its tile rounding.
+fn small_alignment_might_fit(d: &D3D12_RESOURCE_DESC) -> bool {
+    if d.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER
+        || d.SampleDesc.Count != 1
+        || d.Layout != D3D12_TEXTURE_LAYOUT_UNKNOWN
+        || d.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
+        || d.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)
+    { return false; }
+    let Some((bytes, block)) = crate::resource::element(d.Format.0 as u32) else { return true; };
+    // One slice is a lower bound even for arrays and volumes. Do not
+    // reject a small slice just because the complete array is large.
+    d.Width.div_ceil(block).checked_mul(u64::from(d.Height).div_ceil(block))
+        .and_then(|blocks| blocks.checked_mul(bytes))
+        .is_some_and(|minimum| minimum <= D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_alignment_does_not_rule_out_large_arrays_of_small_slices() {
+        let mut d = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width: 64, Height: 64,
+            DepthOrArraySize: 128, MipLevels: 1,
+            Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(28),
+            SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            ..Default::default()
+        };
+        assert!(small_alignment_might_fit(&d), "the driver must still check array layout rounding");
+        d.Format = windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(0);
+        assert!(small_alignment_might_fit(&d), "unknown formats retain their old driver query");
+        d.Format = windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(28);
+        d.Width = u64::MAX;
+        assert!(!small_alignment_might_fit(&d));
+        d.Width = 64;
+        d.SampleDesc.Count = 4;
+        assert!(!small_alignment_might_fit(&d), "4 KiB alignment is never an MSAA alignment");
+    }
+
+    #[test]
+    fn small_alignment_keeps_the_drivers_footprints_and_reduces_queries() {
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC};
+        let Some(host) = crate::host::host() else { return };
+        let descriptions: Vec<_> = [(1024,512,99), (1024,512,71), (1920,1080,28),
+                                    (512,512,10), (128,128,28), (160,90,42), (1024,1,42)]
+            .into_iter().map(|(width,height,format)| D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width: width, Height: height,
+                DepthOrArraySize: 1, MipLevels: 1, Format: DXGI_FORMAT(format),
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                ..Default::default()
+            }).collect();
+        let query = |original: &D3D12_RESOURCE_DESC, legacy: bool| {
+            let mut d = *original;
+            d.Alignment = if legacy || small_alignment_might_fit(&d) { 4096 } else { 0 };
+            // SAFETY: valid descriptions; this queries sizes without allocating the textures.
+            let mut info = unsafe { host.device.GetResourceAllocationInfo(0, &[d]) };
+            let mut calls = 1;
+            if d.Alignment != 0 && (info.SizeInBytes == u64::MAX || info.Alignment != d.Alignment) {
+                d.Alignment = 0;
+                info = unsafe { host.device.GetResourceAllocationInfo(0, &[d]) };
+                calls += 1;
+            }
+            assert_ne!(info.SizeInBytes, u64::MAX);
+            (info.SizeInBytes, info.Alignment, calls)
+        };
+        let mut saved = 0;
+        for d in &descriptions {
+            let before = query(d, true); let after = query(d, false);
+            assert_eq!((before.0,before.1), (after.0,after.1));
+            saved += before.2 - after.2;
+        }
+        assert!(saved >= 4, "the large captured formats should avoid their failed probes");
+        let mut timing = Vec::new();
+        for legacy in [true,false,true] {
+            let started = std::time::Instant::now(); let mut calls = 0;
+            for _ in 0..300 { for d in &descriptions { calls += query(d,legacy).2; } }
+            timing.push((legacy,calls,started.elapsed().as_micros()));
+        }
+        eprintln!("allocation queries (legacy, calls, microseconds), same 2100 descriptions each: {timing:?}");
+    }
 
     #[test]
     fn ranges_are_cut_aligned_and_join_again() {

@@ -1208,6 +1208,19 @@ pub(crate) fn ask_once_end() {
     }
 }
 
+/// Tests: held while a test stands a submission's asking ([`ask_once`] to
+/// [`ask_once_end`], or [`ask_ahead`] and [`ask_rest`]). The journal holds
+/// one such asking, as the one submitting lane makes them; tests run beside
+/// one another in one process, and another test's asking or its end in the
+/// middle of one replaced or ended it (`no_write_is_lost_with_port_7`: "round
+/// 172, page 7: 93722 is not after 93725", 2 runs in 15 of the whole suite,
+/// none in 48 of that test alone).
+#[cfg(test)]
+pub(crate) fn one_submission() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// We wrote title memory `[at, at + len)` while a submission's one asking
 /// stands (the title's buffer copies, done at submission): its pages count
 /// as written after that asking, so the refreshes that follow copy them.
@@ -1234,6 +1247,35 @@ pub(crate) fn wrote(at: usize, len: usize) {
         for other in others {
             j.notes.note(other / PAGE, WHOLE, now);
         }
+    }
+}
+
+/// The 64 KiB blocks at other addresses that show pages of `[at, at +
+/// len)` ([`elsewhere`]), each once.
+fn other_blocks(at: usize, len: usize) -> Vec<usize> {
+    let mut others: Vec<usize> = elsewhere(at, len).into_iter().flat_map(|(_, others)| others).collect();
+    others.sort_unstable();
+    others.dedup();
+    others
+}
+
+/// `[at, at + len)` is written in a way the guards do not see (our own
+/// write, a file read the kernel does): the placed textures there change
+/// with no descriptor written, and so do those at every other address that
+/// shows the same pages. A texture viewed at such an address kept the old
+/// bytes until its next look found it changed (21,001 times in a 6.5-minute
+/// session: "a texture picked by index changed after its upload with
+/// nothing to tell of it", every one of them with its blocks shown
+/// elsewhere, most found 2 to 100 frames late).
+/// `VICTORY_ALIAS_WRITES=0`: the range alone, as before.
+fn written_unseen(at: usize, len: usize) {
+    crate::descriptor::host::remapped(at, len);
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *OFF.get_or_init(|| std::env::var_os("VICTORY_ALIAS_WRITES").is_some_and(|v| v == "0")) {
+        return;
+    }
+    for other in other_blocks(at, len) {
+        crate::descriptor::host::remapped(other, BLOCK);
     }
 }
 
@@ -2064,6 +2106,12 @@ fn known_holes() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_KNOWN_HOLES").is_none_or(|v| v != "0") && light())
 }
 
+/// Wine has no answer for the class [`placeholder`] asks ("unknown information
+/// class", `STATUS_INVALID_INFO_CLASS`) and logs a `fixme` line for each
+/// asking: asked once, the fallback is taken from then on (#114).
+static REGION_CLASS_UNANSWERED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Whether `block` lies in a placeholder: a reservation in which pages come
 /// to be only by mapping a view (or an allocation) in its place, which an
 /// ordinary commit cannot do.
@@ -2094,18 +2142,26 @@ fn placeholder(block: usize) -> bool {
     // (Class 3 answers with the kind of memory in that word, not the flags.)
     const MEMORY_REGION_INFORMATION_EX: u32 = 7;
     const PLACEHOLDER_RESERVATION: u32 = 1 << 8;
+    const STATUS_INVALID_INFO_CLASS: i32 = 0xC000_0003_u32 as i32;
     let mut region = Region::default();
-    // SAFETY: the answer's room and its size.
-    let status = unsafe {
-        NtQueryVirtualMemory(
-            windows_sys::Win32::System::Threading::GetCurrentProcess(),
-            (block * BLOCK) as *const _,
-            MEMORY_REGION_INFORMATION_EX,
-            (&raw mut region).cast(),
-            size_of::<Region>(),
-            std::ptr::null_mut(),
-        )
+    let status = if REGION_CLASS_UNANSWERED.load(std::sync::atomic::Ordering::Relaxed) {
+        STATUS_INVALID_INFO_CLASS
+    } else {
+        // SAFETY: the answer's room and its size.
+        unsafe {
+            NtQueryVirtualMemory(
+                windows_sys::Win32::System::Threading::GetCurrentProcess(),
+                (block * BLOCK) as *const _,
+                MEMORY_REGION_INFORMATION_EX,
+                (&raw mut region).cast(),
+                size_of::<Region>(),
+                std::ptr::null_mut(),
+            )
+        }
     };
+    if status == STATUS_INVALID_INFO_CLASS {
+        REGION_CLASS_UNANSWERED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     if status >= 0 {
         return region.region_type & PLACEHOLDER_RESERVATION != 0;
     }
@@ -3299,7 +3355,7 @@ pub fn writing(at: usize, len: usize) {
         let _ = opened;
     }
     // A placed texture there changes with no descriptor written.
-    crate::descriptor::host::remapped(at, len);
+    written_unseen(at, len);
 }
 
 /// The kernel writes title memory `[at, at + len)` until what this returns
@@ -3329,7 +3385,7 @@ pub fn kernel_writing(at: usize, len: usize) -> KernelWrite {
             g.kernel.push((first, last));
         }
     }
-    crate::descriptor::host::remapped(at, len);
+    written_unseen(at, len);
     KernelWrite(first, if len == 0 { first } else { last })
 }
 
@@ -3723,6 +3779,7 @@ pub fn title_memory_unmapping(at: usize, len: usize) {
 /// was noted of its blocks (guarded, clean, absent) would be taken for true
 /// of the next memory at the address.
 pub fn title_memory_freed(at: usize, len: usize) {
+    crate::shadow::write_combined_freed(at, len);
     if len != 0 {
         forget_views(at / BLOCK, at.saturating_add(len).div_ceil(BLOCK));
     } else if VIEWS.any(at / BLOCK, at / BLOCK + 1) {
@@ -4030,12 +4087,24 @@ mod tests {
     };
     const MEM_WRITE_WATCH: u32 = 0x20_0000;
 
+    /// Where `bytes` of a test's memory here go: a 4 MiB cell of their own,
+    /// a cell apart from the next, far from where the system puts the
+    /// memory of the other tests. A copy of title memory covers the 4 MiB
+    /// around it (`crate::shadow`'s window), so the tests that make the host
+    /// device, run beside these, refreshed and wrote copies whose windows
+    /// took in blocks these tests had just guarded (#105).
+    fn far(bytes: usize) -> usize {
+        const CELL: usize = 4 << 20;
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x5000_0000_0000);
+        NEXT.fetch_add(bytes.next_multiple_of(CELL) + CELL, std::sync::atomic::Ordering::Relaxed)
+    }
+
     #[test]
     fn written_pages_are_reported_to_every_asker() {
         // SAFETY: a fresh write-watched allocation, freed at the end.
         let p = unsafe {
             VirtualAlloc(
-                std::ptr::null(),
+                far(4 * PAGE) as *const _,
                 4 * PAGE,
                 MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH,
                 PAGE_READWRITE,
@@ -4074,7 +4143,7 @@ mod tests {
     fn kernel_reads_into_guarded_blocks_after_opening() {
         use std::io::{Read, Seek, Write};
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile,
+            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx, UnmapViewOfFile,
         };
         // SAFETY: a pagefile section of two blocks, mapped read-write.
         let view = unsafe {
@@ -4087,7 +4156,7 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK).Value as usize
+            MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK, far(2 * BLOCK) as *const _).Value as usize
         };
         assert_ne!(view, 0);
         assert!(guard(view, view + 2 * BLOCK).is_some()); // now read-only
@@ -4136,7 +4205,7 @@ mod tests {
         unsafe {
             let p = VirtualAlloc2(
                 GetCurrentProcess(),
-                std::ptr::null(),
+                far(blocks * BLOCK) as *const _,
                 blocks * BLOCK,
                 MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
                 PAGE_NOACCESS,
@@ -4144,6 +4213,9 @@ mod tests {
                 0,
             ) as usize;
             assert_ne!(p, 0);
+            // As the runtime notes its own (`XMemVirtualAlloc`): where the
+            // system cannot say what a placeholder is (Wine), this is known.
+            super::title_placeholder_reserved(p, blocks * BLOCK);
             for block in 0..blocks - 1 {
                 assert_ne!(
                     VirtualFree((p + block * BLOCK) as *mut _, BLOCK, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER),
@@ -4187,7 +4259,7 @@ mod tests {
     #[test]
     fn a_refresh_leaves_open_what_the_kernel_is_writing() {
         use std::io::{Read, Seek, Write};
-        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile};
+        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx, UnmapViewOfFile};
         // SAFETY: a pagefile section of two blocks, mapped read-write.
         let view = unsafe {
             let section = CreateFileMappingW(
@@ -4199,7 +4271,7 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK)
+            MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK, far(2 * BLOCK) as *const _)
         };
         let at = view.Value as usize;
         assert_ne!(at, 0);
@@ -4277,13 +4349,13 @@ mod tests {
     /// begun to unmap: no note of it stays behind.
     #[test]
     fn nothing_is_guarded_between_our_forgetting_it_and_its_unmapping() {
-        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile};
+        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx, UnmapViewOfFile};
         // SAFETY: a pagefile section of a block, mapped read-write.
         let view = unsafe {
             let section =
                 CreateFileMappingW(-1isize as _, std::ptr::null(), PAGE_READWRITE, 0, BLOCK as u32, std::ptr::null());
             assert!(!section.is_null());
-            MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, BLOCK)
+            MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, BLOCK, far(BLOCK) as *const _)
         };
         let at = view.Value as usize;
         assert_ne!(at, 0);
@@ -4400,9 +4472,10 @@ mod tests {
     /// copied.
     #[test]
     fn the_rest_of_the_one_asking_has_a_number_of_its_own() {
+        let _one = one_submission();
         // SAFETY: a fresh write-watched allocation, freed at the end.
         let p = unsafe {
-            VirtualAlloc(std::ptr::null(), 4 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
+            VirtualAlloc(far(4 * PAGE) as *const _, 4 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
         } as usize;
         assert_ne!(p, 0);
         // One range: `ask_ahead` leaves it.
@@ -4427,7 +4500,7 @@ mod tests {
     fn a_block_guarded_before_we_were_told_of_its_view_can_be_written() {
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile,
+            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx, UnmapViewOfFile,
         };
         // SAFETY: a pagefile section of two blocks, mapped read-write; the
         // view holds it.
@@ -4441,7 +4514,7 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            let view = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK);
+            let view = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK, far(2 * BLOCK) as *const _);
             CloseHandle(section);
             view
         };
@@ -4469,7 +4542,7 @@ mod tests {
     fn writes_in_partly_committed_view_blocks_are_reported() {
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
+            CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFileEx,
             SEC_RESERVE, UnmapViewOfFile,
         };
 
@@ -4494,7 +4567,7 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            let view = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, SIZE);
+            let view = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, SIZE, far(SIZE) as *const _);
             CloseHandle(section);
             assert!(!view.Value.is_null());
             View(view)
@@ -4539,7 +4612,7 @@ mod tests {
         let (p, section) = unsafe {
             let p = VirtualAlloc2(
                 GetCurrentProcess(),
-                std::ptr::null(),
+                far(3 * BLOCK) as *const _,
                 3 * BLOCK,
                 MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
                 PAGE_NOACCESS,
@@ -4631,7 +4704,7 @@ mod tests {
         let (p, section) = unsafe {
             let p = VirtualAlloc2(
                 GetCurrentProcess(),
-                std::ptr::null(),
+                far(3 * BLOCK) as *const _,
                 3 * BLOCK,
                 MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
                 PAGE_NOACCESS,
@@ -4705,7 +4778,7 @@ mod tests {
     fn two_views(bytes: usize) -> (usize, usize, usize) {
         use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile,
+            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx,
         };
         // SAFETY: a fresh pagefile section, mapped twice; the views keep
         // the section alive and the handle is closed by the caller.
@@ -4719,8 +4792,8 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            let one = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, bytes).Value as usize;
-            let two = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, bytes).Value as usize;
+            let one = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, bytes, far(bytes) as *const _).Value as usize;
+            let two = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, bytes, far(bytes) as *const _).Value as usize;
             assert_ne!(one, 0);
             assert_ne!(two, 0);
             crate::inplace::title_memory_view(one, bytes, section as usize, 0);
@@ -4745,6 +4818,18 @@ mod tests {
         }
         // SAFETY: the section's last reference.
         unsafe { CloseHandle(section as *mut std::ffi::c_void) };
+    }
+
+    /// A write the guards do not see (our own, a file read) at one view of
+    /// some pages names the other views of them too, so that the textures
+    /// placed there are looked at again.
+    #[test]
+    fn a_write_unseen_at_one_view_names_the_other_views() {
+        const SIZE: usize = 2 * BLOCK;
+        let (section, one, two) = two_views(SIZE);
+        assert_eq!(other_blocks(one, SIZE), vec![two, two + BLOCK]);
+        assert_eq!(other_blocks(two + BLOCK, 16), vec![one + BLOCK]);
+        drop_views(section, &[one, two], SIZE);
     }
 
     /// The title wrote the pages of a guarded texture through another view
@@ -5011,7 +5096,7 @@ mod tests {
     fn what_is_taken_again_is_what_was_written() {
         // SAFETY: a fresh write-watched allocation, freed at the end.
         let p = unsafe {
-            VirtualAlloc(std::ptr::null(), 4 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
+            VirtualAlloc(far(4 * PAGE) as *const _, 4 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
         } as usize;
         assert_ne!(p, 0);
         let write = |at: usize| {
@@ -5529,6 +5614,7 @@ mod many_askers_tests {
                 std::ptr::null_mut(),
                 0,
             ) as usize;
+            super::title_placeholder_reserved(at, BLOCKS * PAGE);
             let section =
                 CreateFileMappingW(-1isize as _, std::ptr::null(), PAGE_READWRITE, 0, (BLOCKS * PAGE) as u32, std::ptr::null());
             (at, section)
@@ -5552,7 +5638,15 @@ mod many_askers_tests {
         };
         map(1);
         map(5);
-        assert!(super::placeholder(at / PAGE) && super::placeholder(at / PAGE + 7) && !super::placeholder(at / PAGE + 5));
+        assert!(super::placeholder(at / PAGE) && super::placeholder(at / PAGE + 7));
+        // A view mapped in is no placeholder, where the system can say so.
+        // The fallback (Wine) knows reservations, not views: it is asked
+        // only of uncommitted blocks ([`super::uncommitted_end`]), which a
+        // view never is.
+        assert!(
+            super::REGION_CLASS_UNANSWERED.load(std::sync::atomic::Ordering::Relaxed)
+                || !super::placeholder(at / PAGE + 5)
+        );
         let end = at + BLOCKS * PAGE;
         let ask = |since: u64| -> (u64, Vec<usize>) {
             let (now, written) = writes(at, end, true).expect("a view");
@@ -5615,6 +5709,7 @@ mod many_askers_tests {
                 std::ptr::null_mut(),
                 0,
             ) as usize;
+            super::title_placeholder_reserved(at, BLOCKS * PAGE);
             for block in 0..BLOCKS - 1 {
                 VirtualFree((at + block * PAGE) as *mut _, PAGE, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
             }
@@ -5898,6 +5993,7 @@ mod port7_tests {
     /// before asking is told of that write.
     #[test]
     fn no_write_is_lost_with_port_7() {
+        let _one = one_submission();
         askers_and_a_submission(1);
         askers_and_a_submission(2);
     }

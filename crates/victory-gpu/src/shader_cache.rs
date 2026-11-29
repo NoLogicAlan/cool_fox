@@ -62,10 +62,15 @@ fn build() -> [u8; 32] {
         for name in [
             "VICTORY_WAVE_WIDE",
             "VICTORY_WAVE_WIDE_ONLY",
+            "VICTORY_PAIR_MEET",
+            "VICTORY_PAIR_MEET_SKIP",
             "VICTORY_WAVE_DEEP_SKIPS",
             "VICTORY_WAVE_OWN_BITS",
             "VICTORY_WAVE_LOCAL",
             "VICTORY_LANE_SPLIT",
+            "VICTORY_WAVE_STRICT_DIGESTS",
+            "VICTORY_WAVE_NOLOCAL_DIGESTS",
+            "VICTORY_WAVE_IDIOM_FIRST",
             "VICTORY_F16_NEAREST",
             "VICTORY_HELPER_OWN",
             "VICTORY_FIRSTLANE_OWN",
@@ -74,6 +79,10 @@ fn build() -> [u8; 32] {
             "VICTORY_MESH_OUTPUT_STRICT",
             "VICTORY_BVH_FENCES",
             "VICTORY_BVH_BOUNDS",
+            "VICTORY_WATER_TILE_SLOTS",
+            // The exact rewrites of `victory_shader::emit::cost`.
+            "VICTORY_MINMAX_NONZERO",
+            "VICTORY_MED3_CLAMP",
         ] {
             bytes.extend_from_slice(name.as_bytes());
             bytes.push(b'=');

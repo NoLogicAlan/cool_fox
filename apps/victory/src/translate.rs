@@ -203,8 +203,18 @@ pub fn warm(paths: Vec<PathBuf>, file: &Path, jobs: Option<usize>) -> Result<()>
                                 counts[3].fetch_add(1, Ordering::Relaxed);
                                 break;
                             }
-                            if (!all && !wanted.contains(&hash)) || !lock(&done).insert(hash) {
+                            if (!all && !wanted.contains(&hash)) || !lock(&done).insert(hash.clone()) {
                                 continue;
+                            }
+                            // Optional local inspection of explicitly selected containers.
+                            if !all && let Some(dir) = std::env::var_os("VICTORY_WARM_CAPTURE") {
+                                let dir = PathBuf::from(dir);
+                                let _ = std::fs::create_dir_all(&dir);
+                                let _ = std::fs::write(dir.join(format!("{hash}.cdxil")), &bytes);
+                                if std::env::var_os("VICTORY_CAPTURE_ONLY").is_some() {
+                                    counts[0].fetch_add(1, Ordering::Relaxed);
+                                    continue;
+                                }
                             }
                             let n = counts[4].fetch_add(1, Ordering::Relaxed) + 1;
                             if n.is_multiple_of(1000) {
@@ -423,6 +433,10 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>) -> Result<()> {
                             if !lock(&seen).insert(hash) {
                                 continue;
                             }
+                            if std::env::var_os("VICTORY_WAVE_WHY").is_some() && bytes.len() >= 20 && &bytes[..4] == b"DXBC" {
+                                let d: String = bytes[4..20].iter().map(|b| format!("{b:02x}")).collect();
+                                println!("HASH-DIGEST {} {d}", &hash.to_hex()[..16]);
+                            }
                             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 victory_hle::modules::d3d12x::precompile(&bytes)
                             })) {
@@ -526,10 +540,14 @@ fn translate(
         }
         return;
     }
-    let programs = match native_programs(dxil) {
+    let mut programs = match native_programs(dxil) {
         Ok(p) => p,
         Err(e) => return t.fail(e.to_string(), example),
     };
+    // (the form a run translates: `victory_shader::emit::translate` does the same)
+    for program in &mut programs {
+        emit::host_form(&container, program);
+    }
     // `VICTORY_FAIL_DUMP=<dir>`: the first 3 containers of each failure reason, as the title
     // has them (`.cdxil`), to work on a translator gap offline
     let dump = std::env::var_os("VICTORY_FAIL_DUMP");
@@ -857,16 +875,11 @@ fn tally_resources(p: &NativeProgram, r: &resource::Resources, t: &mut Tally) {
                 unreachable!("leaves are no phis, selects or per-lane choices")
             }
         };
-        // Heaps hold dynamic resources, which no used entry lists; code
-        // tables are no root parameter.
-        if let Some(a) = a
-            && a.param != resource::CODE
-            && !matches!(
-                p.layout[a.param].root,
-                RootType::ResourceHeap | RootType::SamplerHeap
-            )
+        // Heaps have no used entry; code tables and raw memory are not root parameters.
+        if let Some(param) = a.and_then(|a| p.layout.get(a.param))
+            && !matches!(param.root, RootType::ResourceHeap | RootType::SamplerHeap)
         {
-            traced.insert(p.layout[a.param].user_data);
+            traced.insert(param.user_data);
         }
     }
     // Root constants are listed as a CBV, read straight from the SGPRs.

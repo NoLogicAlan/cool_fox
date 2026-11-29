@@ -14,6 +14,136 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 const S_ENDPGM: u32 = 0xBF81_0000;
 
+/// Runs a compute shader on the hardware device and returns `uav_dwords` dwords
+/// from UAV 0 when the device supports the requested wave size.
+fn on_the_card_uav(
+    shader: &HostShader,
+    width: u32,
+    constants: [u32; 2],
+    uav_dwords: u32,
+) -> Option<Vec<u32>> {
+    let Ok(host) = Host::new(false) else {
+        eprintln!("No hardware device; skipped GPU readback");
+        return None;
+    };
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_FEATURE_D3D12_OPTIONS1, D3D12_FEATURE_DATA_D3D12_OPTIONS1,
+    };
+    let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+    // SAFETY: options is the output structure for D3D12_OPTIONS1.
+    unsafe {
+        host.device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS1,
+            (&raw mut options).cast(),
+            size_of_val(&options) as u32,
+        ).expect("wave capabilities");
+    }
+    if !(options.WaveLaneCountMin..=options.WaveLaneCountMax).contains(&width) {
+        eprintln!("Hardware lacks wave{width}; skipped readback");
+        return None;
+    }
+    let (root, pso) = match host.compute_pipeline(shader) {
+        Ok(p) => p,
+        Err(e) => panic!("hardware pipeline refused: {e}"),
+    };
+    let mut ud = vec![0u32; shader.user_data_dwords().max(1) as usize];
+    for u in &shader.user_data {
+        if let (RootType::Constants, 0, d @ 0..=1) = (u.root, u.slot, u.dword) {
+            ud[u.index as usize] = constants[d as usize];
+        }
+    }
+    let out = host
+        .dispatch(
+            &root,
+            &pso,
+            &Dispatch {
+                roots: vec![(0, Root::Constants(ud))],
+                views: &[View::RawUav(uav_dwords)],
+                samplers: &[],
+                groups: [1, 1, 1],
+            },
+        )
+        .unwrap_or_else(|e| panic!("dispatch failed: {e}"));
+    eprintln!("Hardware wave{width} readback: {uav_dwords} dwords, inputs {constants:?}");
+    Some(out[0].clone())
+}
+
+/// Builds a wave64 compute program with `threads` threads in x:
+/// - `v1 = v0 + 1000` (each thread's payload)
+/// - `v2 = (v0 ^ s0) << 2` (source lane byte address)
+/// - `v3 = 0x5555_5555` (sentinel kept by guarded-off destination lanes)
+/// - Under `v0 < s1` (`guard`, or a `s_cbranch_execz` skip when `branch` is set):
+///   `ds_bpermute_b32 v3, v2, v1 offset:offset`
+/// - Every thread stores `v3` to `uav[v0]`.
+fn bpermute_program(threads: u32, offset: u16, branch: bool) -> NativeProgram {
+    let mut words = vec![
+        0x4A02_00FF,
+        1000, // v_add_nc_u32 v1, 1000, v0
+        0x3A04_0000, // v_xor_b32 v2, s0, v0
+        0x3404_0482, // v_lshlrev_b32 v2, 2, v2
+        0x7E06_02FF,
+        0x5555_5555, // v_mov_b32 v3, 0x5555_5555
+        0x7D88_0001, // v_cmp_gt_u32 vcc, s1, v0  (v0 < s1)
+        0xBE8C_246A, // s_and_saveexec_b64 s[12:13], vcc
+    ];
+    if branch {
+        words.push(0xBF88_0002); // s_cbranch_execz over the 2-dword ds_bpermute_b32
+    }
+    words.extend_from_slice(&[
+        0xDACC_0000 | u32::from(offset),
+        (3u32 << 24) | (1u32 << 8) | 2u32, // ds_bpermute_b32 v3, v2, v1 offset:offset
+        0xBEFE_040C, // s_mov_b64 exec, s[12:13]
+        0x3408_0082, // v_lshlrev_b32 v4, 2, v0  (byte offset = v0 * 4)
+        0x38 << 26 | 0x1C << 18 | 1 << 12,
+        0x80 << 24 | 2 << 16 | 3 << 8 | 4, // buffer_store_dword v3, v4, s[8:11], 0 offen
+    ]);
+    native_of(&words, true, threads)
+}
+
+fn expected_bpermute(threads: u32, offset: u16, xor_mask: u32, active_below: u32) -> Vec<u32> {
+    (0..threads)
+        .map(|t| {
+            if t >= active_below {
+                return 0x5555_5555;
+            }
+            let wave_off = t & !31;
+            let addr = (t ^ xor_mask).wrapping_shl(2).wrapping_add(u32::from(offset));
+            let src_lane = (addr >> 2) & 31;
+            let src_thread = wave_off + src_lane;
+            if src_thread < threads && src_thread < active_below {
+                src_thread + 1000
+            } else {
+                0
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn bpermute_reads_active_sources_within_each_half() {
+    let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    for (threads, offset, branch) in [(64, 0, false), (64, 128, false), (32, 4, false),
+                                    (17, 0, false), (96, 0, true), (128, 4, true)] {
+        let prog = bpermute_program(threads, offset, branch);
+        let p = ir::build(&prog.code, prog.wave64, prog.vgprs).expect("ir::build");
+        let shader = lowered(&prog, &p, &HashSet::new()).expect("lower");
+        let mut native64 = lowered_on(&prog, &p, &HashSet::new(), 64).expect("native wave64");
+        if let Ok(mut validator) = validator::Validator::load(validator::Validator::default_path().as_deref()) {
+            validator.validate(&mut native64.dxil).expect("native wave64 DXIL");
+            eprintln!("Validated native wave64 DXIL: {threads} threads, offset {offset}");
+        } else {
+            eprintln!("DXIL validator unavailable; skipped native wave64 validation");
+        }
+        for (width, shader) in [(32, &shader), (64, &native64)] {
+            for (mask, limit) in [(32, threads), (31, threads), (1, threads - 5), (31, 13)] {
+                let Some(got) = on_the_card_uav(shader, width, [mask, limit], threads) else { break };
+                assert_eq!(got, expected_bpermute(threads, offset, mask, limit),
+                           "threads={threads} offset={offset} branch={branch} xor={mask} active<{limit}");
+            }
+        }
+    }
+}
+
 /// 64 threads in one console wave. Each thread t holds the bit `1 << (t >> 1)`; the threads
 /// below s0 (a root constant) OR theirs over the wave inside `if (t < s0) { ... }` and store
 /// the result to dword 0 of the raw UAV.
@@ -143,6 +273,59 @@ fn lowered_counted(
         root_uavs: lowered.root_uavs,
         root_indexed_views: res.root_indexed_views,
     })
+}
+
+/// Native thread coordinates must cover the group exactly once even when
+/// its final host wave has fewer than 32 lanes. Padding detects writes
+/// outside the group as well as holes in the valid range.
+#[test]
+#[ignore = "requires a hardware GPU with 32-lane waves"]
+fn partial_host_waves_cover_every_thread_once() {
+    let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let host = Host::new(false).expect("hardware GPU required");
+    const GROUPS: u32 = 128;
+    const STRIDE: usize = 128;
+    for shape in [
+        [16, 1, 1], [8, 2, 1], [48, 1, 1], [8, 6, 1], [33, 1, 1], [80, 1, 1], [96, 1, 1],
+    ] {
+        let mut n = native_of(&[
+            0xD765_0002, 0x0001_00C1, // v_mbcnt_lo v2, -1, 0
+            0xD766_0002, 0x0002_04C1, // v_mbcnt_hi v2, -1, v2
+            0xD569_0003, 0x0002_0200, // v_mul_lo v3, s0 (width), v1 (y)
+            0x4A06_0700,              // v_add v3, v0 (x), v3
+            0x7E08_0206,              // v_mov v4, s6 (saved group x)
+            0x3408_0887,              // v_lshlrev v4, 7, v4
+            0x4A08_0903,              // v_add v4, v3, v4
+            0x3408_0882,              // v_lshlrev v4, 2, v4
+            0x4A04_0481,              // v_add v2, 1, v2
+            0xE070_1000, 0x8002_0204, // buffer_store_dword v2, v4, s[8:11], 0 offen
+        ], true, shape.into_iter().product());
+        // Save the system group ID before native_of's table setup uses s5.
+        n.code.splice(0..0, 0xBE86_0305u32.to_le_bytes());
+        n.io = StageIo::Cs(ComputeIo {
+            rsrc2: (5 << 1) | (1 << 7) | (1 << 11),
+            threads: shape,
+        });
+        let p = ir::build(&n.code, n.wave64, n.vgprs).expect("IR");
+        let mut shader = lowered(&n, &p, &HashSet::new()).expect("lower");
+        validator::Validator::load(validator::Validator::default_path().as_deref())
+            .expect("DXIL validator").validate(&mut shader.dxil).expect("valid DXIL");
+        let (root, pso) = host.compute_pipeline(&shader).expect("32-lane pipeline");
+        let mut ud = vec![0; shader.user_data_dwords().max(1) as usize];
+        ud[0] = shape[0];
+        let out = host.dispatch(&root, &pso, &Dispatch {
+            roots: vec![(0, Root::Constants(ud))],
+            views: &[View::RawUav(GROUPS * STRIDE as u32)],
+            samplers: &[], groups: [GROUPS, 1, 1],
+        }).expect("dispatch");
+        let count = shape.into_iter().product::<u32>() as usize;
+        for (group, words) in out[0].chunks_exact(STRIDE).enumerate() {
+            for (thread, &value) in words.iter().enumerate() {
+                let expected = if thread < count { (thread % 64 + 1) as u32 } else { 0 };
+                assert_eq!(value, expected, "shape {shape:?}, group {group}, thread {thread}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -1029,14 +1212,133 @@ fn a_mask_ballot_in_a_uniform_predecessor_keeps_its_branch() {
 }
 
 #[test]
-fn a_deferred_ballot_in_a_wave_only_predecessor_is_refused() {
-    let Err(ShaderError::Unsupported { what, .. }) = deferred_ballot(true) else {
-        panic!("a closed predecessor reached by only part of the group needs a per-wave meet");
-    };
-    assert_eq!(
-        what,
-        "a deferred exchange needs a per-wave meet in a closed block"
-    );
+fn a_deferred_ballot_in_a_wave_only_predecessor_meets_there() {
+    // The meet goes in the closed predecessor: its branch moves to the meet's
+    // continuation (it was replaced before, and the blocks after it went unreached).
+    let mut shader = deferred_ballot(true).expect("a per-wave meet in a closed block");
+    assert_eq!(shader.root_uavs, [super::SLOT_MEET]);
+    if let Ok(mut v) = validator::Validator::load(validator::Validator::default_path().as_deref()) {
+        v.validate(&mut shader.dxil)
+            .expect("valid DXIL for the deferred exchange");
+    }
+}
+
+/// Every console wave loops wave_id+1 times. Only lanes >= the supplied
+/// cutoff write, and they read the first active lane's value on each visit.
+/// The waves therefore meet different numbers of times in the same group.
+fn independently_looping_waves(threads: u32) -> NativeProgram {
+    let mut words = vec![
+        0x340A_0082, // v_lshlrev_b32 v5, 2, v0: output address
+        0x2C0C_0086, // v_lshrrev_b32 v6, 6, v0: console wave id
+        0x7E20_0506, // v_readfirstlane_b32 s16, v6
+        0x8011_8110, // s_add_u32 s17, s16, 1: loop count
+        0xBE92_0380, // s_mov_b32 s18, 0: iteration
+        0xBE93_107E, // s_bcnt1_i32_b64 s19, exec: wave64 lane count
+        0x360E_00BF, // v_and_b32 v7, 63, v0: console lane
+        0x7D86_0E00, // v_cmp_le_u32 vcc, s0, v7
+        0xBE8C_246A, // s_and_saveexec_b64 s[12:13], vcc
+        0xBF88_0000, // s_cbranch_execz to restore
+    ];
+    let skip = words.len() - 1;
+    let head = words.len();
+    words.extend([
+        0x4A04_0012, // v_add_nc_u32 v2, s18, v0
+        0x7E28_0502, // v_readfirstlane_b32 s20, v2
+        0x7E04_0214, // v_mov_b32 v2, s20
+        0x4A04_0413, // v_add_nc_u32 v2, s19, v2
+        0xE070_1000, 0x8002_0205, // buffer_store_dword v2, v5, s[8:11]
+        0x8012_8112, // s_add_u32 s18, s18, 1
+        0xBF0A_1112, // s_cmp_lt_u32 s18, s17
+    ]);
+    let back = (head as i32 - (words.len() as i32 + 1)) as i16;
+    words.push(0xBF85_0000 | u32::from(back as u16)); // s_cbranch_scc1
+    words[skip] |= (words.len() - skip - 1) as u32;
+    words.push(0xBEFE_040C); // restore EXEC
+    native_of(&words, true, threads)
+}
+
+fn emit_independently_looping_waves(threads: u32) -> HostShader {
+    let native = independently_looping_waves(threads);
+    let p = ir::build(&native.code, native.wave64, native.vgprs).expect("native IR");
+    let c = crate::dxbc::build(&[]);
+    let container = crate::Container::parse(&c).expect("test container");
+    let was = lower::TEST_HOST_WAVE.replace(Some(32));
+    let shader = lower::with_half_meets(|| super::widen(&container, &native, &p, false, false))
+        .map(|(shader, _)| shader);
+    lower::TEST_HOST_WAVE.set(was);
+    shader.expect("independent wave64 control flow")
+}
+
+#[test]
+fn independent_wave_loops_translate_and_validate() {
+    for threads in [128, 256] {
+        let mut shader = emit_independently_looping_waves(threads);
+        validator::Validator::load(None).expect("DXIL validator")
+            .validate(&mut shader.dxil).expect("independent waves validate");
+        assert_eq!(shader.root_uavs, [super::SLOT_MEET]);
+    }
+}
+
+#[test]
+#[ignore = "requires a D3D12 device that executes Wave32"]
+fn independent_wave_loops_preserve_first_active_lane_on_gpu() {
+    let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    use windows::Win32::Graphics::{Direct3D::*, Direct3D12::*, Dxgi::*};
+    let mut hosts = Vec::new();
+    // SAFETY: read adapter capabilities and create devices; submissions below
+    // use the same checked Dispatch helper as the other GPU tests.
+    unsafe {
+        let factory: IDXGIFactory4 = CreateDXGIFactory2(Default::default()).expect("DXGI factory");
+        for index in 0.. {
+            let Ok(adapter) = factory.EnumAdapters1(index) else { break };
+            let desc = adapter.GetDesc1().expect("adapter description");
+            if desc.Flags & 2 != 0 { continue; }
+            let mut device: Option<ID3D12Device> = None;
+            if D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).is_err() { continue; }
+            let device = device.expect("created device");
+            let mut lanes = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+            device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, (&raw mut lanes).cast(),
+                size_of_val(&lanes) as u32).expect("wave capabilities");
+            let mut sm = D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: D3D_SHADER_MODEL_6_6 };
+            if device.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, (&raw mut sm).cast(),
+                size_of_val(&sm) as u32).is_err() || sm.HighestShaderModel.0 < D3D_SHADER_MODEL_6_6.0
+                || !lanes.WaveOps.as_bool() || lanes.WaveLaneCountMin > 32 || lanes.WaveLaneCountMax < 32 {
+                continue;
+            }
+            hosts.push((desc.VendorId, Host { device }));
+        }
+    }
+    assert!(!hosts.is_empty(), "a hardware Wave32 GPU is required");
+    for (vendor, host) in hosts {
+    let mut comparisons = 0;
+    for threads in [128, 256] {
+        let shader = emit_independently_looping_waves(threads);
+        let (root, pso) = host.compute_pipeline(&shader).expect("wave32 pipeline");
+        for _ in 0..8 {
+            for cutoff in [0, 1, 16, 32, 47, 63, 64] {
+                let mut ud = vec![0; shader.user_data_dwords().max(1) as usize];
+                for u in &shader.user_data {
+                    if u.root == RootType::Constants && u.slot == 0 && u.dword == 0 {
+                        ud[u.index as usize] = cutoff;
+                    }
+                }
+                let result = host.dispatch(&root, &pso, &Dispatch {
+                    roots: vec![(0, Root::Constants(ud)), (1, Root::Uav(1))],
+                    views: &[View::RawUav(threads), View::RawUav(3)],
+                    samplers: &[], groups: [1, 1, 1],
+                }).expect("independent wave dispatch");
+                for (thread, &value) in result[0].iter().enumerate() {
+                    let wave = thread as u32 / 64;
+                    let expected = if thread as u32 % 64 >= cutoff { 64 + wave * 65 + cutoff } else { 0 };
+                    assert_eq!(value, expected, "{threads} threads, cutoff {cutoff}, thread {thread}");
+                    comparisons += 1;
+                }
+                assert!(result[1][0] > 0 || cutoff == 64, "per-wave rendezvous must execute");
+            }
+        }
+    }
+    eprintln!("vendor {vendor:#x}: {comparisons} independent-wave lane comparisons passed");
+    }
 }
 
 #[test]
@@ -1493,5 +1795,57 @@ fn independent_hlsl_group_any_scc_oracle() {
             .collect();
         eprintln!("SCC_WORDS Hlsl {below} {selected} {data:?}");
         assert_eq!(data, &expected);
+    }
+}
+
+#[test]
+fn scatter_selects_the_highest_active_sender_per_half() {
+    let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    for (threads, collide, twice) in [(32, false, false), (64, false, false), (64, true, false), (128, true, true)] {
+        let mut prog = bpermute_program(threads, 0, collide && !twice);
+        let mut code: Vec<u32> = prog.code.chunks_exact(4)
+            .map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect();
+        let distinct_halves = threads == 64 && !collide;
+        if collide || distinct_halves {
+            let addr = code.iter_mut().find(|w| **w == 0x3a04_0000).unwrap();
+            *addr = if distinct_halves {
+                0x2c04_0085 // v_lshrrev_b32 v2, 5, v0: upper half targets slot one
+            } else {
+                0x7e04_0280 // v_mov_b32 v2, 0
+            };
+        }
+        let op = code.iter().position(|&w| w == 0xdacc_0000).unwrap();
+        code[op] = 0xdac8_0000; // ds_permute_b32
+        if twice {
+            // Rotate the first result by one within each half (v2 = v0 << 2).
+            code.splice(op+2..op+2, [0x3404_0082, 0xdac8_0004, (3u32 << 24) | (3 << 8) | 2]);
+        }
+        prog.code = code.into_iter().flat_map(u32::to_le_bytes).collect();
+        let p = ir::build(&prog.code, prog.wave64, prog.vgprs).unwrap();
+        for width in [32, 64] {
+            let mut shader = lowered_on(&prog, &p, &HashSet::new(), width).expect("lower scatter");
+            if let Ok(mut v) = validator::Validator::load(validator::Validator::default_path().as_deref()) {
+                v.validate(&mut shader.dxil).expect("valid scatter shader");
+            }
+
+            for active in [threads, threads - 5, 1] {
+                let Some(got) = on_the_card_uav(&shader, width, [1, active], threads) else { break };
+                let scatter = |input: &[u32], second: bool| {
+                    let mut out = vec![0x5555_5555; threads as usize];
+                    out[..active as usize].fill(0);
+                    for sender in 0..active {
+                        let address = if second { sender + 1 } else if distinct_halves { sender >> 5 } else if collide { 0 } else { sender ^ 1 };
+                        let dst = (sender & !31) | (address & 31);
+                        if dst < active {
+                            out[dst as usize] = input[sender as usize];
+                        }
+                    }
+                    out
+                };
+                let mut want = scatter(&(1000..1000+threads).collect::<Vec<_>>(), false);
+                if twice { want = scatter(&want, true); }
+                assert_eq!(got, want, "threads={threads} active={active} collide={collide} twice={twice}");
+            }
+        }
     }
 }

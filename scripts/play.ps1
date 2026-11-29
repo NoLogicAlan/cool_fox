@@ -2,6 +2,7 @@
 #   scripts\play.ps1 -Exe <path of your own copy's executable>
 # -Safe         without the newer, faster ways (the first thing to try when something is wrong)
 # -RayTracing   the title's own ray-traced indirect light: lit interiors, about a third slower
+# -SkipRayWork  without -RayTracing: also skips the passes that only prepare for it (scripts/rt_work_off_hashes.txt)
 # -Build        target\diag (the default, the build all measurements are of) or target\release
 # -More         other settings: -More @{VICTORY_PANEL='1'}
 # -Record       writes down the pipelines the title creates (VICTORY_PIPELINE_BOOK=1), for -Warm
@@ -16,17 +17,20 @@ param(
     [switch]$Record,
     [switch]$Safe,
     [switch]$RayTracing,
+    [switch]$SkipRayWork,
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
 $settings = @{
-    VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_RELAY = '2'; VICTORY_WIDE_BACK = '1'; VICTORY_CARD_REHASH_RUNS = '1'
+    VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_WIDE_BACK = '1'; VICTORY_CARD_REHASH_RUNS = '1'
     VICTORY_JOIN_COPIES = '1'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_RELAY_COPY = '1'; VICTORY_CARD_STEPS = '2'
     VICTORY_INDIRECT_BATCH = '2'; VICTORY_MAP_THREADS = '1'; VICTORY_TITLE_PRIORITIES = '0'; VICTORY_CARD_AWAKE = '1'
     VICTORY_SHOW_AFTER = '1'; VICTORY_AMBIENT = '0.8'; VICTORY_D3D12_DRED = 'light'; VICTORY_SKIP_PIPELINES = 'none'
     VICTORY_LEVELS_ON_DEMAND = '1'; VICTORY_CARD_BUFFERS_MIN_KB = '64'
     VICTORY_PORT_GUARD = '1'; VICTORY_PORT_JOURNAL = '1'
     VICTORY_LIBRARY_STORE_LATER = '1'; VICTORY_PIPELINE_WAIT_MS = '0'
+    # The title's 30 s watchdog held while frames are slow (#80), as the launchers do.
+    VICTORY_POKE = 'b99f876b74d4a77f@71b6330:1'
 }
 if ($Safe) {
     $settings.VICTORY_UNDER_WIDE = '0'; $settings.VICTORY_LAND_ECHO = '0'
@@ -35,6 +39,13 @@ if ($Safe) {
     $settings.VICTORY_THIN = '1'; $settings.VICTORY_JOIN_PARTS = '8'; $settings.VICTORY_UPLOAD_AHEAD = '1'
 }
 if ($RayTracing) { $settings.VICTORY_BVH_BUILDER = '1' }
+# Skinning for the acceleration structures and the probes' gather copy run whether or not anything traces rays:
+# 73 of 128 ms of the card's frame on an RTX 3050 Laptop 4 GB (Dathinel/victory-4gb). Not with -RayTracing, which reads them.
+if ($SkipRayWork -and -not $RayTracing) {
+    $list = Join-Path $PSScriptRoot 'rt_work_off_hashes.txt'
+    if (-not (Test-Path -LiteralPath $list)) { Write-Host "No $list."; exit 1 }
+    $settings.VICTORY_SKIP_PIPELINES = (Get-Content -LiteralPath $list -Raw).Trim()
+}
 if ($Record) { $settings.VICTORY_PIPELINE_BOOK = '1' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 

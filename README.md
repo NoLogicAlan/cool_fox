@@ -8,6 +8,47 @@ Experimental compatibility layer and shader translation runtime for running Xbox
 
 ---
 
+## Quick Start (Prebuilt Release — Low-End & 4 GB VRAM Ready)
+
+No Rust toolchain or Visual Studio required for standard runs:
+
+1. Download `cool_fox-windows-x64.zip` from [**Releases**](https://github.com/DoubleGhosty/cool_fox/releases) and extract it.
+2. Copy `victory.example.toml` to `victory.toml` and set `game_dir` to your title folder (or set `VICTORY_GAME_DIR`).
+3. Run the launcher for your GPU:
+   - **4 GB VRAM / Low-end GPUs:** `.\Play-VIctory-4GB.cmd` *(Series S profile, reduced card buffers)*
+   - **NVIDIA + AMD (8 GB+ VRAM):** `.\Play-VIctory.cmd`
+   - **AMD (16 GB+ VRAM):** `.\Play-VIctory-AMD.cmd`
+   - **NVIDIA 16 GB (RTX 5070 Ti):** `.\Play-VIctory-RTX5070Ti.cmd`
+
+> **Note:** Requires a Direct3D 12 GPU with **Shader Model 6.6 and Mesh Shaders** (older architectures without hardware Mesh Shaders, such as Polaris / RX 580, are not supported).
+
+### Verify the download (antivirus warnings)
+
+`victory.exe` is not code-signed yet, and every release is a file Microsoft Defender's cloud has never seen. Its machine-learning check can therefore flag the archive on download: `Trojan:Script/Wacatac.B!ml` is a generic verdict of that model (`!ml`), not a known piece of malware. VirusTotal reports nothing for these archives.
+
+The archive is built by GitHub Actions from this repository's source (`.github/workflows/release.yml`). Before running it, you can check that what you downloaded is that build:
+
+```powershell
+# 1. The checksum: compare with cool_fox-windows-x64.zip.sha256 on the release page.
+Get-FileHash .\cool_fox-windows-x64.zip -Algorithm SHA256
+# 2. GitHub's signed build provenance (needs the GitHub CLI, `gh`):
+gh attestation verify .\cool_fox-windows-x64.zip -R DoubleGhosty/cool_fox
+```
+
+You can also build it yourself from source (below). Please don't turn your antivirus off. If it flags a release, open an issue with the detection name and we will report the false positive to Microsoft.
+
+---
+
+## Measured Gains & Hardware Reports
+
+- **4 GB VRAM Profile (`Play-VIctory-4GB.cmd`):** Series S profile with reduced card buffers and `-SkipRayWork` (drops ray-tracing prep passes, cutting GPU card time from **128 ms to 67 ms** on an **RTX 3050 4 GB**).
+- **On-Demand Mip Levels (`VICTORY_LEVELS_ON_DEMAND=1`):** Allocates card memory only for texture mip levels the title holds, saving **up to 3 GB of VRAM**.
+- **Renderer Ports (`PORT_GUARD` + `PORT_JOURNAL`):** Enabled by default in all launchers, saving **2–5 ms per frame** on tested GPUs (and **15–61 ms** RT stalls removed with `VICTORY_PORT_RT=1`).
+- **Community Fixes & Verified Runs:** Recent closed issues resolved blockers across **NVIDIA 32-lane** ([#129](https://github.com/DoubleGhosty/cool_fox/issues/129)), **16 GB VRAM / 32 GB RAM** ([#115](https://github.com/DoubleGhosty/cool_fox/issues/115)), **Wine / Proton** ([#114](https://github.com/DoubleGhosty/cool_fox/issues/114), [#116](https://github.com/DoubleGhosty/cool_fox/issues/116)), and **DXIL shader lowering** ([#106](https://github.com/DoubleGhosty/cool_fox/issues/106), [#111](https://github.com/DoubleGhosty/cool_fox/issues/111)).
+- **Submit your results:** Running on a 4 GB, 8 GB, or 16 GB+ card? Share your FPS, frametime, and `logs\session-*.log` via [**GPU Compatibility Report**](https://github.com/DoubleGhosty/cool_fox/issues/new?template=gpu-report.yml).
+
+---
+
 ## Key Features & Recent Improvements
 
 - **Pareto Memory Residency & 32 GB RAM Support:** Adaptive GPU memory residency limits, preventing WDDM paging exhaustion (`0x8007000E`) on 16–32 GB systems.
@@ -34,7 +75,7 @@ Experimental compatibility layer and shader translation runtime for running Xbox
 
 ---
 
-## How to Run
+## Build from Source
 
 ### Requirements
 - Windows 10/11 x64
@@ -79,6 +120,9 @@ $env:VICTORY_GAME_DIR = 'D:\path\to\your\title'
 .\Play-VIctory.cmd
 ```
 
+Or set `game_dir` in `victory.toml` (copied from `victory.example.toml`); every
+launcher reads it when `VICTORY_GAME_DIR` is not set.
+
 For AMD Radeon GPUs (RX 7000+, 16 GB+ VRAM) with all renderer ports enabled:
 
 ```powershell
@@ -96,7 +140,13 @@ For 4 GB VRAM GPUs or low-memory systems:
 | `Play-VIctory.cmd` | NVIDIA + AMD, 8 GB+ | 6, 7 on; 1, 5 opt-in | Safe default for all GPUs |
 | `Play-VIctory-AMD.cmd` | AMD 16 GB+ | 1, 5, 6, 7 all on | Maximum performance; all ports from top community forks |
 | `Play-VIctory-4GB.cmd` | 4 GB VRAM | 6, 7 on; 1, 5 off | Series S profile, reduced card buffers |
+| `Play-VIctory-RTX5070Ti.cmd` | NVIDIA 16 GB (RTX 5070 Ti) | 6, 7 on; 1, 5 opt-in | Series X, native 4K output, 2 GB card buffers, async texture streaming |
 | `scripts\play.ps1` | Diagnostics | 6, 7 on; `-Safe` disables | Full logging; `-RayTracing` for RT |
+
+Each `Play-VIctory*.cmd` launcher writes the session's log to
+`logs\session-<date>-<time>.log` beside it (the newest 20 are kept) and says
+where at startup; set `VICTORY_LOG_FILE` to log somewhere else. Attach that
+file when reporting a problem.
 
 ### Diagnostics & Pre-warming
 
@@ -189,6 +239,7 @@ This repository builds on the work of many contributors across the VIctory ecosy
 - **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: ray tracing fixes, cube gradients, sparse textures, and Wave64/DXIL passes.
 - **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**: ambient lighting, pipeline workers, and integer target blend protections.
 - **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**, **[myokex/victory-amd](https://github.com/myokex/victory-amd)**, **Geckomacabre**, and **cxy0072019-sketch**.
+- **[Dathinel/victory-4gb](https://github.com/Dathinel/victory-4gb)**: the 4 GB measurements on an RTX 3050 Laptop, `-SkipRayWork` and its list of ray-tracing preparation passes (#113), copy-wait diagnostics (#112), and fixes carried in #159.
 - **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was studied as reference; no XCL code is included.
 
 ---
