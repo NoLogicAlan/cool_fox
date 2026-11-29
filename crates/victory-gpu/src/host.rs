@@ -910,6 +910,9 @@ pub(crate) fn host() -> Option<&'static Host> {
 fn create() -> windows::core::Result<Host> {
     // SAFETY: plain D3D12 object creation with valid descriptions.
     unsafe {
+        // Prevent Windows from marking the window as "(Not Responding)" and graying it
+        // out when the console title main loop is busy compiling shaders or loading assets.
+        DisableProcessWindowsGhosting();
         // The debug layer only in builds with diagnostics.
         let debug = cfg!(feature = "diagnostics") && crate::switch::on("VICTORY_D3D12_DEBUG");
         if debug {
