@@ -141,6 +141,8 @@ rem   avoiding heavy GPU-to-CPU copy-backs.
 rem - LEVELS_ON_DEMAND=1 allocates card memory only for texture mip levels the title holds,
 rem   saving ~2.5 - 3.0 GB of VRAM.
 rem - CARD_ROOM_FOR_TARGETS_MB=2048 guarantees room for all render targets and G-buffer.
+rem - WAIT_RESIDENT=0 eliminates the 15-second cumulative residency stall on memory allocation.
+if not defined VICTORY_WAIT_RESIDENT set "VICTORY_WAIT_RESIDENT=0"
 if not defined VICTORY_LEVELS_ON_DEMAND set "VICTORY_LEVELS_ON_DEMAND=1"
 if not defined VICTORY_LEVELS_MIN_KB set "VICTORY_LEVELS_MIN_KB=4096"
 if not defined VICTORY_CARD_BUFFERS_MIN_KB set "VICTORY_CARD_BUFFERS_MIN_KB=64"
