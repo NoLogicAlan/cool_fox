@@ -65,11 +65,11 @@ if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\c
 rem ==============================================================================
 rem 2. Resolution, Scaling & 30 FPS Frame Pacing
 rem ==============================================================================
-rem - 1280x720 official performance mode with 0.667 render scale cuts raw fillrate by >60%
-rem   on 8 GB GPUs, ensuring GPU execution stays under 3-5 ms per frame.
+rem - 1920x1080 1080p output with 0.667 render scale (1280x720 internal) with neural upscaling
+rem   delivers sharp Full HD visuals while keeping GPU execution lightweight on 8 GB cards.
 rem - VICTORY_FRAME_INTERVAL_MS=33.333 patches the title's internal frame rate counter,
 rem   display interval table, and frame limiter for stable, stutter-free 30 FPS pacing.
-if not defined VICTORY_OUTPUT set "VICTORY_OUTPUT=1280x720"
+if not defined VICTORY_OUTPUT set "VICTORY_OUTPUT=1920x1080"
 if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.667"
 if not defined VICTORY_UPSCALER set "VICTORY_UPSCALER=6"
 if not defined VICTORY_HAIR set "VICTORY_HAIR=1"

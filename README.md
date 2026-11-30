@@ -139,7 +139,7 @@ For 4 GB VRAM GPUs or low-memory systems:
 | Launcher | Target | Renderer Ports | Notes |
 |---|---|---|---|
 | `Play-VIctory.cmd` | NVIDIA + AMD, 8 GB+ | 6, 7 on; 1, 5 opt-in | Safe default for all GPUs |
-| `Play-VIctory-RTX5060.cmd` | NVIDIA 8 GB (RTX 4060 / 5060) | 6, 7 on; 1, 5 off | 30 FPS locked, hybrid CPU P/E-core affinity, 3D ambient bounce floor, anti-fog clamp, 1 GB card buffers |
+| `Play-VIctory-RTX5060.cmd` | NVIDIA 8 GB (RTX 4060 / 5060) | 6, 7 on; 1, 5 off | 1080p output, 30 FPS locked, hybrid CPU P/E-core affinity, 3D ambient bounce floor, anti-fog clamp, 1 GB card buffers |
 | `Play-VIctory-AMD.cmd` | AMD 16 GB+ | 1, 5, 6, 7 all on | Maximum performance; all ports from top community forks |
 | `Play-VIctory-4GB.cmd` | 4 GB VRAM | 6, 7 on; 1, 5 off | Series S profile, reduced card buffers |
 | `Play-VIctory-RTX5070Ti.cmd` | NVIDIA 16 GB (RTX 5070 Ti) | 6, 7 on; 1, 5 opt-in | Series X, native 4K output, 2 GB card buffers, async texture streaming |
