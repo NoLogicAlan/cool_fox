@@ -108,6 +108,8 @@ if not defined VICTORY_LIBRARY_STORE_LATER set "VICTORY_LIBRARY_STORE_LATER=1"
 if not defined VICTORY_PIPELINE_WAIT_MS set "VICTORY_PIPELINE_WAIT_MS=0"
 if not defined VICTORY_PIPELINE_BOOK set "VICTORY_PIPELINE_BOOK=1"
 if not defined VICTORY_UPLOAD_AHEAD set "VICTORY_UPLOAD_AHEAD=1"
+if not defined VICTORY_WAVE_WIDE set "VICTORY_WAVE_WIDE=last"
+if not defined VICTORY_WAVE_DEEP_SKIPS set "VICTORY_WAVE_DEEP_SKIPS=1"
 
 rem ==============================================================================
 rem 4. DirectStorage & Rapid Detail Streaming (No Pop-in or Stutter)
