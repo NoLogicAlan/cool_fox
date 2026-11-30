@@ -43,8 +43,8 @@ if not defined VICTORY_AMBIENT_MARCH set "VICTORY_AMBIENT_MARCH=0.3"
 if not defined VICTORY_AMBIENT_SHADE set "VICTORY_AMBIENT_SHADE=0.0,0.0"
 if not defined VICTORY_AMBIENT_SETTLE set "VICTORY_AMBIENT_SETTLE=100,1.5"
 if not defined VICTORY_AMBIENT_MOST set "VICTORY_AMBIENT_MOST=2.0"
-rem AMBIENT_FLOOR=0.20 fills bounce-lit interior rooms (e.g. prologue prison cell & hallways)
-if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.20"
+rem AMBIENT_FLOOR=0.42 fills bounce-lit interior rooms (e.g. prologue prison cell & hallways)
+if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.42"
 rem World geometry & room wall rendering (leave default: full scissors overwrites interior room walls with outdoor sky)
 rem set "VICTORY_SCISSOR_TEST=full"
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"

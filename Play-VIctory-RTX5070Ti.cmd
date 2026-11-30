@@ -36,12 +36,16 @@ if not exist "%runner%" (
 
 rem Cache & lighting:
 rem - VICTORY_AMBIENT=1 enables natural 3D normal mapping, facial features, and skin textures
-rem - AMBIENT_FLOOR=0.20 illuminates indoor rooms/cells with diffuse bounce light to prevent black rooms
+rem - AMBIENT_FLOOR=0.42 illuminates indoor rooms/cells with diffuse bounce light to prevent black silhouette characters
 rem - AMBIENT_AIR=0.3 and AMBIENT_MARCH=0.3 prevent blinding white fog screen blowout in daylight cutscenes
+rem - AMBIENT_SETTLE=100,1.5 adapts immediately to indoor/outdoor cutscene camera cuts
+rem - AMBIENT_MOST=2.0 clamps leaked sky probe radiance through indoor walls
 if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
-if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.20"
+if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.42"
 if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=0.3"
 if not defined VICTORY_AMBIENT_MARCH set "VICTORY_AMBIENT_MARCH=0.3"
+if not defined VICTORY_AMBIENT_SETTLE set "VICTORY_AMBIENT_SETTLE=100,1.5"
+if not defined VICTORY_AMBIENT_MOST set "VICTORY_AMBIENT_MOST=2.0"
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"
 
 rem Output resolution & sharpness:
