@@ -118,12 +118,11 @@ rem - VICTORY_EARLY_TEXTURES_MS=0 removes synchronous texture staging stalls on 
 rem - STAGE_MS=12 & STAGE_MB=64 drains the texture backlog steadily with a strict 12 ms ceiling per frame.
 rem - TEXTURE_CATCHUP=0 disables 3x burst staging spikes, preventing 72 ms texture detiling freezes.
 rem - D3D12_BACKGROUND=0 stops background driver threads from stealing CPU priority.
-rem - TEXTURE_GUARD=0 prevents pixelated colour noise on skin/decals.
-rem - WIDE_REFRESH=1 enforces parallel host-copy refreshes across CPU cores.
+rem - TEXTURE_GUARD=1 uses page guards for texture views, eliminating 400+ ms whole-texture hashing stalls.
 if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=8"
 if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=256"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
-if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=0"
+if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=1"
 if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=0"
 if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=12"
 if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=0"
