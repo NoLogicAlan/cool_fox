@@ -35,9 +35,11 @@ if not exist "%runner%" (
 )
 
 rem Cache & lighting:
-rem - constant:0.8 provides clean, warm ambient fill across all interior cutscenes (cells, offices, hallways)
+rem - VICTORY_AMBIENT=1 enables natural 3D normal mapping, facial features, and skin textures
+rem - AMBIENT_FLOOR=0.20 illuminates indoor rooms/cells with diffuse bounce light to prevent black rooms
 rem - AMBIENT_AIR=0.3 and AMBIENT_MARCH=0.3 prevent blinding white fog screen blowout in daylight cutscenes
-if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=constant:0.8"
+if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
+if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.20"
 if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=0.3"
 if not defined VICTORY_AMBIENT_MARCH set "VICTORY_AMBIENT_MARCH=0.3"
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"
