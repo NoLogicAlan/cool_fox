@@ -65,12 +65,12 @@ if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\c
 rem ==============================================================================
 rem 2. Resolution, Scaling & Unlocked Fluid Frame Pacing
 rem ==============================================================================
-rem - 1920x1080 1080p output with 1.0 render scale (native 1080p Full HD)
-rem   delivers crisp, clean graphics without blurry 720p downscale artifacts or jagged edges.
+rem - 1920x1080 output with 0.85 console-tier dynamic reconstruction (1632x918 internal)
+rem   reduces heavy raster fillrate & volumetric pixel shading load by 28%, keeping gameplay locked at 30 FPS.
 rem - VICTORY_FRAME_INTERVAL_MS=33.333 locks frame interval and simulation pacing to 30 FPS exactly as on Xbox Series X console.
 rem   This stabilizes frametimes, prevents erratic simulation speed drops, and eliminates frame pacing judder.
 if not defined VICTORY_OUTPUT set "VICTORY_OUTPUT=1920x1080"
-if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=1.0"
+if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.85"
 if not defined VICTORY_UPSCALER set "VICTORY_UPSCALER=6"
 if not defined VICTORY_HAIR set "VICTORY_HAIR=1"
 if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=33.333"
