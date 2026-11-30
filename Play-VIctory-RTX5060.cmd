@@ -67,13 +67,13 @@ rem 2. Resolution, Scaling & Unlocked Fluid Frame Pacing
 rem ==============================================================================
 rem - 1920x1080 1080p output with 1.0 render scale (native 1080p Full HD)
 rem   delivers crisp, clean graphics without blurry 720p downscale artifacts or jagged edges.
-rem - VICTORY_FRAME_INTERVAL_MS=0 disables artificial quantized frame sleep delays, allowing the game
-rem   engine and GPU to submit and present frames immediately without 100-300 ms idle gaps.
+rem - VICTORY_FRAME_INTERVAL_MS=33.333 locks frame interval and simulation pacing to 30 FPS exactly as on Xbox Series X console.
+rem   This stabilizes frametimes, prevents erratic simulation speed drops, and eliminates frame pacing judder.
 if not defined VICTORY_OUTPUT set "VICTORY_OUTPUT=1920x1080"
 if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=1.0"
 if not defined VICTORY_UPSCALER set "VICTORY_UPSCALER=6"
 if not defined VICTORY_HAIR set "VICTORY_HAIR=1"
-if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=0"
+if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=33.333"
 
 rem ==============================================================================
 rem 3. Asynchronous GPU Submission & Memory Scratch Pools
@@ -166,13 +166,13 @@ if not defined VICTORY_TEXTURE_ROOM_PERCENT set "VICTORY_TEXTURE_ROOM_PERCENT=94
 rem ==============================================================================
 rem 6. Hybrid CPU Thread Scheduling (Intel Core i5-13400F: 6 P-Cores + 4 E-Cores)
 rem ==============================================================================
-rem - FAST_CORES=4 assigns critical submit, presentation, and render threads to high-performance P-cores.
+rem - FAST_CORES=6 assigns critical submit, presentation, and render threads across all 6 P-cores.
 rem - 4 PIPELINE_WORKERS compiles shaders on E-cores without starving game simulation threads on P-cores.
-rem - 2 threads each for LAND, UNDER, VIEW balances background memory translation without CPU core oversubscription.
-if not defined VICTORY_FAST_CORES set "VICTORY_FAST_CORES=4"
-if not defined VICTORY_LAND_THREADS set "VICTORY_LAND_THREADS=2"
+rem - 4 VIEW_THREADS & 4 LAND_THREADS parallelize heap view scans and memory landing across CPU threads.
+if not defined VICTORY_FAST_CORES set "VICTORY_FAST_CORES=6"
+if not defined VICTORY_LAND_THREADS set "VICTORY_LAND_THREADS=4"
 if not defined VICTORY_UNDER_THREADS set "VICTORY_UNDER_THREADS=2"
-if not defined VICTORY_VIEW_THREADS set "VICTORY_VIEW_THREADS=2"
+if not defined VICTORY_VIEW_THREADS set "VICTORY_VIEW_THREADS=4"
 if not defined VICTORY_PIPELINE_WORKERS set "VICTORY_PIPELINE_WORKERS=4"
 if not defined VICTORY_WIDE_SPIN set "VICTORY_WIDE_SPIN=50"
 
