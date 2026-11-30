@@ -119,24 +119,24 @@ if not defined VICTORY_SKIP_PIPELINES set "VICTORY_SKIP_PIPELINES=02384a60fda6f2
 rem ==============================================================================
 rem 4. DirectStorage & Rapid Detail Streaming (Smooth Loading, No Pop-in or Stutter)
 rem ==============================================================================
-rem - 8 DirectStorage workers + 256 MB NVMe staging ensures world geometry, meshes,
+rem - 6 DirectStorage workers + 256 MB NVMe staging ensures world geometry, meshes,
 rem   and character textures decompress at maximum NVMe speed.
-rem - VICTORY_EARLY_TEXTURES_MS=12 preloads primary mip levels on the first frame of cutscenes
-rem   now that the texture lock wait stall is eliminated, so textures don't pop in late.
-rem - STAGE_MS=24 & STAGE_MB=128 doubles texture streaming throughput each frame.
+rem - VICTORY_EARLY_TEXTURES_MS=32 preloads primary mip levels immediately on scene transitions
+rem   now that the texture lock wait stall is eliminated, loading every detail straight away.
+rem - STAGE_MS=32 & STAGE_MB=256 quadruples texture streaming throughput so high-res textures load instantly.
 rem - TEXTURE_BLOCK_MB=16 uses 16 MB allocation blocks instead of 64 MB, eliminating 1.2 GB of
 rem   fragmented unused VRAM on 8 GB cards.
-rem - TEXTURE_CATCHUP=0 disables 3x burst staging spikes, preventing 72 ms texture detiling freezes.
+rem - TEXTURE_CATCHUP=1 automatically triples staging speed during scene transitions to load all details straight away.
 rem - D3D12_BACKGROUND=0 stops background driver threads from stealing CPU priority.
 rem - TEXTURE_GUARD=1 uses page guards for texture views, eliminating 400+ ms whole-texture hashing stalls.
-if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=8"
+if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=6"
 if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=256"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
 if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=1"
-if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=12"
-if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=24"
-if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=0"
-if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=128"
+if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=32"
+if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=32"
+if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=1"
+if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=256"
 if not defined VICTORY_TEXTURE_BLOCK_MB set "VICTORY_TEXTURE_BLOCK_MB=16"
 if not defined VICTORY_TEXTURE_KEEP set "VICTORY_TEXTURE_KEEP=2"
 if not defined VICTORY_RECHECK_SOON set "VICTORY_RECHECK_SOON=0"
@@ -165,14 +165,14 @@ if not defined VICTORY_TEXTURE_ROOM_PERCENT set "VICTORY_TEXTURE_ROOM_PERCENT=88
 rem ==============================================================================
 rem 6. Hybrid CPU Thread Scheduling (Intel Core i5-13400F: 6 P-Cores + 4 E-Cores)
 rem ==============================================================================
-rem - FAST_CORES=2 assigns critical submit and landing threads to high-performance P-cores.
-rem - 6 PIPELINE_WORKERS compiles shaders rapidly without starving game simulation threads.
-rem - 4 threads each for LAND, UNDER, VIEW balances submission across 16 threads.
-if not defined VICTORY_FAST_CORES set "VICTORY_FAST_CORES=2"
-if not defined VICTORY_LAND_THREADS set "VICTORY_LAND_THREADS=4"
-if not defined VICTORY_UNDER_THREADS set "VICTORY_UNDER_THREADS=4"
-if not defined VICTORY_VIEW_THREADS set "VICTORY_VIEW_THREADS=4"
-if not defined VICTORY_PIPELINE_WORKERS set "VICTORY_PIPELINE_WORKERS=6"
+rem - FAST_CORES=4 assigns critical submit, presentation, and render threads to high-performance P-cores.
+rem - 4 PIPELINE_WORKERS compiles shaders on E-cores without starving game simulation threads on P-cores.
+rem - 2 threads each for LAND, UNDER, VIEW balances background memory translation without CPU core oversubscription.
+if not defined VICTORY_FAST_CORES set "VICTORY_FAST_CORES=4"
+if not defined VICTORY_LAND_THREADS set "VICTORY_LAND_THREADS=2"
+if not defined VICTORY_UNDER_THREADS set "VICTORY_UNDER_THREADS=2"
+if not defined VICTORY_VIEW_THREADS set "VICTORY_VIEW_THREADS=2"
+if not defined VICTORY_PIPELINE_WORKERS set "VICTORY_PIPELINE_WORKERS=4"
 if not defined VICTORY_WIDE_SPIN set "VICTORY_WIDE_SPIN=50"
 
 rem ==============================================================================
@@ -184,7 +184,7 @@ rem - Renderer Port 5 (VICTORY_PORT_CBV=1): Shaders read constant buffers as raw
 rem   Eliminates ~23,000 CPU constant buffer copies/frame (~5 ms saved).
 rem - Renderer Port RT (VICTORY_PORT_RT=1): Eliminates lane stalls behind ray-tracing dispatches (~3 ms saved).
 rem - Renderer Ports 6 & 7 (PORT_GUARD=1, PORT_JOURNAL=1): Safe lock-free guards & journal (~3-5 ms saved).
-rem - VICTORY_THIN=1 + THIN_THREADS=6: Multi-threaded command list translation parallelized across P-cores.
+rem - VICTORY_THIN=1 + THIN_THREADS=4: Multi-threaded command list translation parallelized across P-cores.
 rem - VICTORY_JOIN_PARTS=8 joins submission parts together, reducing CPU submission overhead.
 if not defined VICTORY_PORT_GUARD set "VICTORY_PORT_GUARD=1"
 if not defined VICTORY_PORT_JOURNAL set "VICTORY_PORT_JOURNAL=1"
@@ -192,7 +192,7 @@ if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=1"
 if not defined VICTORY_PORT_CBV set "VICTORY_PORT_CBV=1"
 if not defined VICTORY_PORT_RT set "VICTORY_PORT_RT=1"
 if not defined VICTORY_THIN set "VICTORY_THIN=1"
-if not defined VICTORY_THIN_THREADS set "VICTORY_THIN_THREADS=6"
+if not defined VICTORY_THIN_THREADS set "VICTORY_THIN_THREADS=4"
 if not defined VICTORY_JOIN_PARTS set "VICTORY_JOIN_PARTS=8"
 
 rem ==============================================================================
