@@ -47,15 +47,15 @@ rem 1. Ambient Lighting & Atmospheric Fog Controls
 rem ==============================================================================
 rem - VICTORY_AMBIENT=1: Estimates directional indirect bounce light using surface normals,
 rem   preserving facial curves, cheekbones, lips, skin textures, and clothing folds.
-rem - VICTORY_AMBIENT_FLOOR=0.42: Fills bounce-only interior spaces (prologue cell & diner)
-rem   with warm diffuse light so characters and room details never plunge into black silhouettes.
+rem - VICTORY_AMBIENT_FLOOR=0.28: Fills bounce-only interior spaces with balanced warm diffuse light,
+rem   restoring deep natural contrast, depth, and shadow definition without washed-out haze.
 rem - VICTORY_AMBIENT_AIR=0.3 & MARCH=0.3: Clamps volumetric atmospheric scattering and in-scatter,
 rem   completely eliminating blinding white fog blowout in daylight cutscene transitions.
 rem - VICTORY_AMBIENT_SETTLE=100,1.5: Adapts lighting within 100 ms on scene changes; jump factor 1.5
 rem   triggers instantaneous adaptation across cutscene camera angle cuts.
 rem - VICTORY_AMBIENT_MOST=2.0: Restricts probe light to 2x estimate, preventing sky light leaking into rooms.
 if not defined VICTORY_AMBIENT set "VICTORY_AMBIENT=1"
-if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.42"
+if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.28"
 if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=0.3"
 if not defined VICTORY_AMBIENT_MARCH set "VICTORY_AMBIENT_MARCH=0.3"
 if not defined VICTORY_AMBIENT_SETTLE set "VICTORY_AMBIENT_SETTLE=100,1.5"
@@ -63,18 +63,17 @@ if not defined VICTORY_AMBIENT_MOST set "VICTORY_AMBIENT_MOST=2.0"
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"
 
 rem ==============================================================================
-rem 2. Resolution, Scaling & 30 FPS Frame Pacing
+rem 2. Resolution, Scaling & Unlocked Fluid Frame Pacing
 rem ==============================================================================
-rem - 1920x1080 1080p output with 0.48 render scale (922x518 internal) with console neural upscaler 6
-rem   reconstructs to sharp Full HD while cutting GPU rasterization and froxel raymarching from 85 ms
-rem   down to ~20-25 ms, unlocking smooth 20-30 FPS in dense open-world scenes.
-rem - VICTORY_FRAME_INTERVAL_MS=33.333 patches the title's internal frame rate counter,
-rem   display interval table, and frame limiter for stable, stutter-free 30 FPS pacing.
+rem - 1920x1080 1080p output with 0.67 render scale (1280x720 720p internal) with console neural upscaler 6
+rem   reconstructs to crisp, sharp Full HD without blurry downscale artifacts or jagged edges.
+rem - VICTORY_FRAME_INTERVAL_MS=0 disables artificial quantized frame sleep delays, allowing the game
+rem   engine and GPU to submit and present frames immediately without 100-300 ms idle gaps.
 if not defined VICTORY_OUTPUT set "VICTORY_OUTPUT=1920x1080"
-if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.48"
+if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.67"
 if not defined VICTORY_UPSCALER set "VICTORY_UPSCALER=6"
 if not defined VICTORY_HAIR set "VICTORY_HAIR=1"
-if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=33.333"
+if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=0"
 
 rem ==============================================================================
 rem 3. Asynchronous GPU Submission & Memory Scratch Pools
