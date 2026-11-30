@@ -51,7 +51,7 @@ if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\c
 rem DirectStorage streaming & staging (accelerates geometry/wall streaming to eliminate missing cutscene walls)
 rem 768 MB staging buffer (was 512) prevents frame-22-style texture stripe corruption under heavy streaming load
 if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=768"
-if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=8"
+if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=6"
 rem Memory trimming & VRAM management (prevents 99% RAM stall & NVMe pagefile thrashing)
 rem 4096 MB texture budget (was 3584) gives more headroom before eviction on the RTX 4060 8GB
 if not defined VICTORY_LEVELS_ON_DEMAND set "VICTORY_LEVELS_ON_DEMAND=1"
@@ -67,12 +67,13 @@ if not defined VICTORY_LIST_IDLE_TRIM_S set "VICTORY_LIST_IDLE_TRIM_S=10"
 if not defined VICTORY_READ_KEEP_MB set "VICTORY_READ_KEEP_MB=256"
 if not defined VICTORY_SCRATCH_SPARE_MB set "VICTORY_SCRATCH_SPARE_MB=128"
 if not defined VICTORY_SEND_SPARE_MB set "VICTORY_SEND_SPARE_MB=128"
-rem CPU multi-threaded list translation (tuned for i5-13400F 6 P-cores; 8 thin threads uses E-cores too)
+rem CPU multi-threaded list translation (tuned for i5-13400F: 6 P-cores + 4 E-cores)
 if not defined VICTORY_THIN set "VICTORY_THIN=1"
-if not defined VICTORY_THIN_THREADS set "VICTORY_THIN_THREADS=8"
-if not defined VICTORY_JOIN_PARTS set "VICTORY_JOIN_PARTS=10"
+if not defined VICTORY_THIN_THREADS set "VICTORY_THIN_THREADS=6"
+if not defined VICTORY_JOIN_PARTS set "VICTORY_JOIN_PARTS=8"
 if not defined VICTORY_ASYNC_SUBMIT set "VICTORY_ASYNC_SUBMIT=1"
-if not defined VICTORY_FAST_CORES set "VICTORY_FAST_CORES=6"
+rem FAST_CORES=2: keeps submit/landing on fast P-cores, allowing helpers to run on E-cores without core contention
+if not defined VICTORY_FAST_CORES set "VICTORY_FAST_CORES=2"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
 if not defined VICTORY_TITLE_PRIORITIES set "VICTORY_TITLE_PRIORITIES=0"
 rem GPU buffer acceleration & pipelined relay (stage 2 ensures readbacks land before present to render all room walls)
@@ -92,6 +93,8 @@ if not defined VICTORY_MAP_THREADS set "VICTORY_MAP_THREADS=1"
 if not defined VICTORY_CARD_AWAKE set "VICTORY_CARD_AWAKE=1"
 if not defined VICTORY_SHOW_AFTER set "VICTORY_SHOW_AFTER=1"
 if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=0"
+rem Walls trace (logs exact scissor rectangles and culling dispatches if room walls are culled)
+if not defined VICTORY_WALLS_TRACE set "VICTORY_WALLS_TRACE=1"
 rem Chromatic aberration fringe suppression (red/green left-edge fringing visible in Lucia outdoor close-ups)
 if not defined VICTORY_CHROMATIC set "VICTORY_CHROMATIC=0"
 rem Renderer ports 6 & 7 (write-guard lock sharing, journal split) save 2-5 ms per frame
@@ -101,7 +104,7 @@ if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=0"
 if not defined VICTORY_PORT_CBV set "VICTORY_PORT_CBV=0"
 if not defined VICTORY_LIBRARY_STORE_LATER set "VICTORY_LIBRARY_STORE_LATER=1"
 if not defined VICTORY_PIPELINE_WAIT_MS set "VICTORY_PIPELINE_WAIT_MS=0"
-if not defined VICTORY_PIPELINE_WORKERS set "VICTORY_PIPELINE_WORKERS=8"
+if not defined VICTORY_PIPELINE_WORKERS set "VICTORY_PIPELINE_WORKERS=4"
 if not defined VICTORY_SCREEN_WAIT_MS set "VICTORY_SCREEN_WAIT_MS=0"
 if not defined VICTORY_PIPELINE_BOOK set "VICTORY_PIPELINE_BOOK=1"
 if not defined VICTORY_UPLOAD_AHEAD set "VICTORY_UPLOAD_AHEAD=1"
