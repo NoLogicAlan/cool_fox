@@ -74,6 +74,7 @@ if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.85"
 if not defined VICTORY_UPSCALER set "VICTORY_UPSCALER=6"
 if not defined VICTORY_HAIR set "VICTORY_HAIR=1"
 if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=33.333"
+if not defined VICTORY_CAP_DT_MS set "VICTORY_CAP_DT_MS=50.0"
 
 rem ==============================================================================
 rem 3. Asynchronous GPU Submission & Memory Scratch Pools
