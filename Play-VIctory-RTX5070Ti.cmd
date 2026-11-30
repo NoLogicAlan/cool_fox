@@ -80,33 +80,30 @@ rem Async texture streaming on the copy queue (throttled by residency.rs under
 rem real RAM/commit pressure).
 if not defined VICTORY_UPLOAD_AHEAD set "VICTORY_UPLOAD_AHEAD=1"
 
-rem DirectStorage I/O & BCPack decoding (6 workers + 768 MB staging prevents cutscene wall pop-in)
+rem DirectStorage I/O & BCPack decoding (6 workers + 512 MB staging prevents cutscene wall pop-in)
 if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=6"
-if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=768"
+if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=512"
 
 rem Stop NVIDIA D3D12 background shader recompile threads from stealing cores
 rem and stalling frames for minutes after loading.
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
 
-rem Fast, artifact-free texture streaming on Zen 5 (VAES+AVX-512 0.007 ms/MB digest):
-rem - Keep VICTORY_PAGE_WRITES unset (upstream mode 1 = guards only) so DirectStorage
-rem   writes do not flood the bindless texture queue while BAKE_PAGE_WRITTEN and
-rem   REMAPPED still wake bakes and newly mapped textures immediately.
-rem - VICTORY_TEXTURE_GUARD=0 prevents pixelated colour-noise artifacts on skin/phone/decals.
-rem - VICTORY_EARLY_TEXTURES_MS=50 + VICTORY_TEXTURE_STAGE_MS=200 let loading frames
-rem   and 3x catch-up drain the initial texture backlog rapidly instead of stalling
-rem   surfaces grey/black for minutes.
+rem Stable 30 FPS texture staging budget:
+rem - STAGE_MS=16 caps texture detiling per frame to 16 ms, eliminating the massive 80-160 ms per-frame stall
+rem - STAGE_MB=64 stages 64 MB progressively per frame without choking CPU submission
+rem - VICTORY_TEXTURE_GUARD=0 prevents pixelated colour-noise artifacts on skin/phone/decals
 if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=0"
-if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=50"
-if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=200"
+if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=10"
+if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=16"
 
-rem VRAM tuning for RTX 4060 8 GB / 16 GB hosts:
+rem VRAM tuning for RTX 4060 8 GB / i5-13400F:
+rem - CARD_BUFFERS_MB=1024 keeps upscaling scratch and compute weight buffers in VRAM, eliminating CPU copy stalls
 if not defined VICTORY_LEVELS_ON_DEMAND set "VICTORY_LEVELS_ON_DEMAND=1"
 if not defined VICTORY_LEVELS_MIN_KB set "VICTORY_LEVELS_MIN_KB=4096"
 if not defined VICTORY_CARD_BUFFERS_MIN_KB set "VICTORY_CARD_BUFFERS_MIN_KB=64"
-if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=512"
+if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=1024"
 if not defined VICTORY_TEXTURE_BUDGET_MB set "VICTORY_TEXTURE_BUDGET_MB=4096"
-if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=256"
+if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=64"
 if not defined VICTORY_TEXTURE_KEEP set "VICTORY_TEXTURE_KEEP=2"
 if not defined VICTORY_RECHECK_SOON set "VICTORY_RECHECK_SOON=0"
 if not defined VICTORY_READBACK_POOL set "VICTORY_READBACK_POOL=1"
@@ -126,15 +123,8 @@ rem Safe NVIDIA defaults for renderer ports & async list translation.
 rem Ports 6 & 7 save 2-5 ms/frame safely on NVIDIA.
 if not defined VICTORY_PORT_GUARD set "VICTORY_PORT_GUARD=1"
 if not defined VICTORY_PORT_JOURNAL set "VICTORY_PORT_JOURNAL=1"
-rem Opt-in experiments on 16 GB RTX 5070 Ti (override via env before calling):
-rem   set VICTORY_HAIR=0              (leave out the 18 hair-strand shaders; on by default)
-rem   set VICTORY_PORT_CONSTANTS=1    (~6 ms saved)
-rem   set VICTORY_PORT_CBV=1          (~4.7 ms saved; re-keys shader cache)
-rem   set VICTORY_THIN=1              (async list translation; set VICTORY_THIN_THREADS=5)
-rem   set VICTORY_JOIN_PARTS=8        (parallel submission join)
-rem   set VICTORY_OUTPUT=2560x1440    (lower output res if 4K VRAM fills up)
-rem   set VICTORY_TEXTURE_GUARD=1     (save CPU if skin/phone colour noise is absent)
-rem   set VICTORY_FRAME_INTERVAL_MS=16.667 (60 FPS frame pacing)
+rem Frame interval: 33.333 ms locks frame pacing and game simulation cleanly to 30 FPS
+if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=33.333"
 if not defined VICTORY_THIN set "VICTORY_THIN=0"
 if not defined VICTORY_JOIN_PARTS set "VICTORY_JOIN_PARTS=0"
 if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=0"
