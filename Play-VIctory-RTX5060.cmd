@@ -134,11 +134,12 @@ if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=256"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
 if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=1"
 if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=32"
-if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=32"
+if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=48"
 if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=1"
-if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=256"
+if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=512"
 if not defined VICTORY_TEXTURE_BLOCK_MB set "VICTORY_TEXTURE_BLOCK_MB=16"
 if not defined VICTORY_TEXTURE_KEEP set "VICTORY_TEXTURE_KEEP=2"
+if not defined VICTORY_TEXTURE_BUDGET_MB set "VICTORY_TEXTURE_BUDGET_MB=3200"
 if not defined VICTORY_RECHECK_SOON set "VICTORY_RECHECK_SOON=0"
 if not defined VICTORY_WIDE_REFRESH set "VICTORY_WIDE_REFRESH=1"
 
@@ -159,8 +160,8 @@ if not defined VICTORY_CARD_BUFFERS_MIN_KB set "VICTORY_CARD_BUFFERS_MIN_KB=64"
 if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=768"
 if not defined VICTORY_MEMORY_CARD_MB set "VICTORY_MEMORY_CARD_MB=2048"
 if not defined VICTORY_READBACK_POOL set "VICTORY_READBACK_POOL=1"
-if not defined VICTORY_CARD_ROOM_FOR_TARGETS_MB set "VICTORY_CARD_ROOM_FOR_TARGETS_MB=2560"
-if not defined VICTORY_TEXTURE_ROOM_PERCENT set "VICTORY_TEXTURE_ROOM_PERCENT=88"
+if not defined VICTORY_CARD_ROOM_FOR_TARGETS_MB set "VICTORY_CARD_ROOM_FOR_TARGETS_MB=2048"
+if not defined VICTORY_TEXTURE_ROOM_PERCENT set "VICTORY_TEXTURE_ROOM_PERCENT=94"
 
 rem ==============================================================================
 rem 6. Hybrid CPU Thread Scheduling (Intel Core i5-13400F: 6 P-Cores + 4 E-Cores)
@@ -184,7 +185,7 @@ rem - Renderer Port 5 (VICTORY_PORT_CBV=1): Shaders read constant buffers as raw
 rem   Eliminates ~23,000 CPU constant buffer copies/frame (~5 ms saved).
 rem - Renderer Port RT (VICTORY_PORT_RT=1): Eliminates lane stalls behind ray-tracing dispatches (~3 ms saved).
 rem - Renderer Ports 6 & 7 (PORT_GUARD=1, PORT_JOURNAL=1): Safe lock-free guards & journal (~3-5 ms saved).
-rem - VICTORY_THIN=1 + THIN_THREADS=4: Multi-threaded command list translation parallelized across P-cores.
+rem - VICTORY_THIN=1 + THIN_THREADS=6: Multi-threaded command list translation parallelized across the 6 P-cores.
 rem - VICTORY_JOIN_PARTS=8 joins submission parts together, reducing CPU submission overhead.
 if not defined VICTORY_PORT_GUARD set "VICTORY_PORT_GUARD=1"
 if not defined VICTORY_PORT_JOURNAL set "VICTORY_PORT_JOURNAL=1"
@@ -192,7 +193,7 @@ if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=1"
 if not defined VICTORY_PORT_CBV set "VICTORY_PORT_CBV=1"
 if not defined VICTORY_PORT_RT set "VICTORY_PORT_RT=1"
 if not defined VICTORY_THIN set "VICTORY_THIN=1"
-if not defined VICTORY_THIN_THREADS set "VICTORY_THIN_THREADS=4"
+if not defined VICTORY_THIN_THREADS set "VICTORY_THIN_THREADS=6"
 if not defined VICTORY_JOIN_PARTS set "VICTORY_JOIN_PARTS=8"
 
 rem ==============================================================================
