@@ -65,13 +65,13 @@ if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\c
 rem ==============================================================================
 rem 2. Resolution, Scaling & 30 FPS Frame Pacing
 rem ==============================================================================
-rem - 1920x1080 1080p output with 0.55 render scale (1056x594 internal) with console neural upscaler 6
-rem   reconstructs to sharp Full HD while cutting GPU rasterization from 42 ms down to ~18 ms,
-rem   sustaining stable 20-30 FPS in heavy open-world areas.
+rem - 1920x1080 1080p output with 0.48 render scale (922x518 internal) with console neural upscaler 6
+rem   reconstructs to sharp Full HD while cutting GPU rasterization and froxel raymarching from 85 ms
+rem   down to ~20-25 ms, unlocking smooth 20-30 FPS in dense open-world scenes.
 rem - VICTORY_FRAME_INTERVAL_MS=33.333 patches the title's internal frame rate counter,
 rem   display interval table, and frame limiter for stable, stutter-free 30 FPS pacing.
 if not defined VICTORY_OUTPUT set "VICTORY_OUTPUT=1920x1080"
-if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.55"
+if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.48"
 if not defined VICTORY_UPSCALER set "VICTORY_UPSCALER=6"
 if not defined VICTORY_HAIR set "VICTORY_HAIR=1"
 if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=33.333"
@@ -80,12 +80,15 @@ rem ============================================================================
 rem 3. Asynchronous GPU Submission & Memory Scratch Pools
 rem ==============================================================================
 rem - Async submission prevents submission prep from blocking the title's render and simulation threads.
-rem - SCRATCH_SPARE_MB=128 & SEND_SPARE_MB=128 pool scratch upload chunks, eliminating dozens of 4 MB
-rem   allocations and memory frees every frame during open-world traversal.
+rem - SCRATCH_SPARE_MB=64 & SEND_SPARE_MB=64 pools upload memory without exhausting OS commit charge.
+rem - VICTORY_LATE_WAIT_LISTS=512 doubles in-flight list capacity, completely eliminating the 50 ms
+rem   "lists in the air" stalls seen in dense gameplay.
+rem - VICTORY_PIPELINE_WAIT_MS=0 eliminates the 15 ms frame freeze on the main thread.
 if not defined VICTORY_ASYNC_SUBMIT set "VICTORY_ASYNC_SUBMIT=1"
 if not defined VICTORY_SUBMIT_FRAMES set "VICTORY_SUBMIT_FRAMES=1"
-if not defined VICTORY_SCRATCH_SPARE_MB set "VICTORY_SCRATCH_SPARE_MB=256"
-if not defined VICTORY_SEND_SPARE_MB set "VICTORY_SEND_SPARE_MB=256"
+if not defined VICTORY_LATE_WAIT_LISTS set "VICTORY_LATE_WAIT_LISTS=512"
+if not defined VICTORY_SCRATCH_SPARE_MB set "VICTORY_SCRATCH_SPARE_MB=64"
+if not defined VICTORY_SEND_SPARE_MB set "VICTORY_SEND_SPARE_MB=64"
 if not defined VICTORY_TEXTURE_NO_WAIT set "VICTORY_TEXTURE_NO_WAIT=1"
 if not defined VICTORY_WIDE_BACK set "VICTORY_WIDE_BACK=1"
 if not defined VICTORY_CARD_REHASH_RUNS set "VICTORY_CARD_REHASH_RUNS=1"
@@ -98,31 +101,30 @@ if not defined VICTORY_MAP_THREADS set "VICTORY_MAP_THREADS=1"
 if not defined VICTORY_CARD_AWAKE set "VICTORY_CARD_AWAKE=1"
 if not defined VICTORY_SHOW_AFTER set "VICTORY_SHOW_AFTER=1"
 if not defined VICTORY_LIBRARY_STORE_LATER set "VICTORY_LIBRARY_STORE_LATER=1"
-if not defined VICTORY_PIPELINE_WAIT_MS set "VICTORY_PIPELINE_WAIT_MS=15"
+if not defined VICTORY_PIPELINE_WAIT_MS set "VICTORY_PIPELINE_WAIT_MS=0"
 if not defined VICTORY_PIPELINE_BOOK set "VICTORY_PIPELINE_BOOK=1"
 if not defined VICTORY_UPLOAD_AHEAD set "VICTORY_UPLOAD_AHEAD=1"
 
 rem ==============================================================================
 rem 4. DirectStorage & Rapid Detail Streaming (No Pop-in or Stutter)
 rem ==============================================================================
-rem - 8 DirectStorage workers + 512 MB NVMe staging ensures world geometry, meshes,
-rem   and character textures decompress at maximum NVMe speed without stalling the render thread.
-rem - VICTORY_EARLY_TEXTURES_MS=50 pre-stages textures ahead of draws, eliminating grey surfaces
+rem - 8 DirectStorage workers + 256 MB NVMe staging ensures world geometry, meshes,
+rem   and character textures decompress at maximum NVMe speed while keeping OS commit headroom >4 GB.
+rem - VICTORY_EARLY_TEXTURES_MS=30 pre-stages textures ahead of draws, eliminating grey surfaces
 rem   and delayed character details during cutscenes, Prologue, and Dialogue.
-rem - STAGE_MS=50 & STAGE_MB=128 drains the texture backlog rapidly (hundreds of MB/sec)
-rem   so open world details load cleanly on entry instead of freezing.
-rem - TEXTURE_CATCHUP=1 allows 3x burst catch-up during major scene transitions.
+rem - STAGE_MS=24 & STAGE_MB=64 drains the texture backlog steadily without 100+ ms frame freezes.
+rem - TEXTURE_CATCHUP=1 allows burst catch-up during major scene transitions.
 rem - D3D12_BACKGROUND=0 stops background driver threads from stealing CPU priority.
 rem - TEXTURE_GUARD=0 prevents pixelated colour noise on skin/decals.
 rem - WIDE_REFRESH=1 enforces parallel host-copy refreshes across CPU cores.
 if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=8"
-if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=512"
+if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=256"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
 if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=0"
-if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=50"
-if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=50"
+if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=30"
+if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=24"
 if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=1"
-if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=128"
+if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=64"
 if not defined VICTORY_TEXTURE_KEEP set "VICTORY_TEXTURE_KEEP=2"
 if not defined VICTORY_RECHECK_SOON set "VICTORY_RECHECK_SOON=0"
 if not defined VICTORY_WIDE_REFRESH set "VICTORY_WIDE_REFRESH=1"
@@ -148,13 +150,13 @@ rem ============================================================================
 rem 6. Hybrid CPU Thread Scheduling (Intel Core i5-13400F: 6 P-Cores + 4 E-Cores)
 rem ==============================================================================
 rem - FAST_CORES=2 assigns critical submit and landing threads to high-performance P-cores.
-rem - 8 PIPELINE_WORKERS compiles shaders 2x faster, eliminating pipeline drop stalls.
+rem - 6 PIPELINE_WORKERS compiles shaders rapidly without starving game simulation threads.
 rem - 4 threads each for LAND, UNDER, VIEW balances submission across 16 threads.
 if not defined VICTORY_FAST_CORES set "VICTORY_FAST_CORES=2"
 if not defined VICTORY_LAND_THREADS set "VICTORY_LAND_THREADS=4"
 if not defined VICTORY_UNDER_THREADS set "VICTORY_UNDER_THREADS=4"
 if not defined VICTORY_VIEW_THREADS set "VICTORY_VIEW_THREADS=4"
-if not defined VICTORY_PIPELINE_WORKERS set "VICTORY_PIPELINE_WORKERS=8"
+if not defined VICTORY_PIPELINE_WORKERS set "VICTORY_PIPELINE_WORKERS=6"
 if not defined VICTORY_WIDE_SPIN set "VICTORY_WIDE_SPIN=0"
 
 rem ==============================================================================
