@@ -123,13 +123,11 @@ rem ============================================================================
 rem - 6 DirectStorage workers + 256 MB NVMe staging ensures world geometry, meshes,
 rem   and character textures decompress at maximum NVMe speed.
 rem - VICTORY_EARLY_TEXTURES_MS=32 preloads primary mip levels immediately on scene transitions
-rem   now that the texture lock wait stall is eliminated, loading every detail straight away.
-rem - STAGE_MS=32 & STAGE_MB=256 quadruples texture streaming throughput so high-res textures load instantly.
-rem - TEXTURE_BLOCK_MB=16 uses 16 MB allocation blocks instead of 64 MB, eliminating 1.2 GB of
-rem   fragmented unused VRAM on 8 GB cards.
-rem - TEXTURE_CATCHUP=1 automatically triples staging speed during scene transitions to load all details straight away.
-rem - D3D12_BACKGROUND=0 stops background driver threads from stealing CPU priority.
-rem - TEXTURE_GUARD=1 uses page guards for texture views, eliminating 400+ ms whole-texture hashing stalls.
+rem - VICTORY_UPLOAD_AHEAD=1 streams texture and material uploads on an asynchronous GPU copy queue.
+rem - VICTORY_BAKE_TEXTURES_MS=0 eliminates the 1500 ms main thread synchronous decoration bake stall.
+rem - VICTORY_KEEP_SHOWN=2 reuses existing texture views of the same dimension while new materials load.
+rem - VICTORY_TEXTURE_SAME=1 skips redundant uploads of identical material textures.
+rem - VICTORY_HEAP_SYNC_ASIDE=1 + EARLY=2 runs descriptor heap sync on a background thread.
 if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=6"
 if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=256"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
@@ -140,29 +138,35 @@ if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=1"
 if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=512"
 if not defined VICTORY_TEXTURE_BLOCK_MB set "VICTORY_TEXTURE_BLOCK_MB=16"
 if not defined VICTORY_TEXTURE_KEEP set "VICTORY_TEXTURE_KEEP=2"
-if not defined VICTORY_TEXTURE_BUDGET_MB set "VICTORY_TEXTURE_BUDGET_MB=3200"
+if not defined VICTORY_TEXTURE_SAME set "VICTORY_TEXTURE_SAME=1"
+if not defined VICTORY_UPLOAD_AHEAD set "VICTORY_UPLOAD_AHEAD=1"
+if not defined VICTORY_BAKE_TEXTURES_MS set "VICTORY_BAKE_TEXTURES_MS=0"
+if not defined VICTORY_KEEP_SHOWN set "VICTORY_KEEP_SHOWN=2"
+if not defined VICTORY_HEAP_SYNC_ASIDE set "VICTORY_HEAP_SYNC_ASIDE=1"
+if not defined VICTORY_HEAP_SYNC_EARLY set "VICTORY_HEAP_SYNC_EARLY=2"
+if not defined VICTORY_TEXTURE_BUDGET_MB set "VICTORY_TEXTURE_BUDGET_MB=2400"
 if not defined VICTORY_RECHECK_SOON set "VICTORY_RECHECK_SOON=0"
 if not defined VICTORY_WIDE_REFRESH set "VICTORY_WIDE_REFRESH=1"
 
 rem ==============================================================================
 rem 5. VRAM Allocations for 8 GB GPUs (RTX 4060 / 5060)
 rem ==============================================================================
-rem - CARD_BUFFERS_MB=768 keeps scratch compute buffers in VRAM without over-allocating.
+rem - CARD_BUFFERS_MB=512 right-sizes scratch compute buffers in VRAM, saving 768 MB VRAM.
+rem - CARD_BUFFERS_MIN_KB=1024 keeps large mesh and vertex buffers resident in VRAM without duplicate CPU snapshots.
 rem - LEVELS_ON_DEMAND=1 allocates card memory only for texture mip levels the title holds,
 rem   saving ~2.5 - 3.0 GB of VRAM.
-rem - CARD_ROOM_FOR_TARGETS_MB=2560 guarantees dedicated VRAM for all render targets and G-buffer.
 rem - TEXTURE_ROOM_PERCENT=88 prevents VRAM overflow into shared system RAM across PCIe.
 rem - WAIT_RESIDENT=0 eliminates the 15-second cumulative residency stall on memory allocation.
 if not defined VICTORY_WAIT_RESIDENT set "VICTORY_WAIT_RESIDENT=0"
 if not defined VICTORY_LEVELS_ON_DEMAND set "VICTORY_LEVELS_ON_DEMAND=1"
 if not defined VICTORY_LEVELS_MIN_KB set "VICTORY_LEVELS_MIN_KB=4096"
 if not defined VICTORY_CARD_BUFFERS_MIN_MB set "VICTORY_CARD_BUFFERS_MIN_MB=1"
-if not defined VICTORY_CARD_BUFFERS_MIN_KB set "VICTORY_CARD_BUFFERS_MIN_KB=64"
-if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=1280"
+if not defined VICTORY_CARD_BUFFERS_MIN_KB set "VICTORY_CARD_BUFFERS_MIN_KB=1024"
+if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=512"
 if not defined VICTORY_MEMORY_CARD_MB set "VICTORY_MEMORY_CARD_MB=2048"
 if not defined VICTORY_READBACK_POOL set "VICTORY_READBACK_POOL=1"
 if not defined VICTORY_CARD_ROOM_FOR_TARGETS_MB set "VICTORY_CARD_ROOM_FOR_TARGETS_MB=2048"
-if not defined VICTORY_TEXTURE_ROOM_PERCENT set "VICTORY_TEXTURE_ROOM_PERCENT=94"
+if not defined VICTORY_TEXTURE_ROOM_PERCENT set "VICTORY_TEXTURE_ROOM_PERCENT=88"
 
 rem ==============================================================================
 rem 6. Hybrid CPU Thread Scheduling (Intel Core i5-13400F: 6 P-Cores + 4 E-Cores)
@@ -180,19 +184,21 @@ if not defined VICTORY_WIDE_SPIN set "VICTORY_WIDE_SPIN=50"
 rem ==============================================================================
 rem 7. Renderer Ports & Multi-Threaded Command List Translation
 rem ==============================================================================
-rem - Renderer Port 1 (VICTORY_PORT_CONSTANTS=1): Maps 32-bit graphics memory in-place
-rem   via OpenExistingHeapFromAddress1. Saves tracking and sending 17-40 MB/frame (~6-8 ms saved).
-rem - Renderer Port 5 (VICTORY_PORT_CBV=1): Shaders read constant buffers as raw bytes in-place.
-rem   Eliminates ~23,000 CPU constant buffer copies/frame (~5 ms saved).
+rem - Renderer Port 1 & 5 set to 0 to prevent 1,200+ indirect culling draws from being clamped individually.
 rem - Renderer Port RT (VICTORY_PORT_RT=1): Eliminates lane stalls behind ray-tracing dispatches (~3 ms saved).
 rem - Renderer Ports 6 & 7 (PORT_GUARD=1, PORT_JOURNAL=1): Safe lock-free guards & journal (~3-5 ms saved).
+rem - VICTORY_INDIRECT_BATCH=2 & INDIRECT_WINDOW=1 batches meshlet/prop culling on the GPU.
 rem - VICTORY_THIN=1 + THIN_THREADS=6: Multi-threaded command list translation parallelized across the 6 P-cores.
 rem - VICTORY_JOIN_PARTS=8 joins submission parts together, reducing CPU submission overhead.
 if not defined VICTORY_PORT_GUARD set "VICTORY_PORT_GUARD=1"
 if not defined VICTORY_PORT_JOURNAL set "VICTORY_PORT_JOURNAL=1"
-if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=1"
-if not defined VICTORY_PORT_CBV set "VICTORY_PORT_CBV=1"
+if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=0"
+if not defined VICTORY_PORT_CBV set "VICTORY_PORT_CBV=0"
 if not defined VICTORY_PORT_RT set "VICTORY_PORT_RT=1"
+if not defined VICTORY_INDIRECT_BATCH set "VICTORY_INDIRECT_BATCH=2"
+if not defined VICTORY_INDIRECT_WINDOW set "VICTORY_INDIRECT_WINDOW=1"
+if not defined VICTORY_RELAY_COPY set "VICTORY_RELAY_COPY=1"
+if not defined VICTORY_LATE_WAIT set "VICTORY_LATE_WAIT=2"
 if not defined VICTORY_THIN set "VICTORY_THIN=1"
 if not defined VICTORY_THIN_THREADS set "VICTORY_THIN_THREADS=6"
 if not defined VICTORY_JOIN_PARTS set "VICTORY_JOIN_PARTS=8"
