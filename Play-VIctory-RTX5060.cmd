@@ -136,21 +136,20 @@ if not defined VICTORY_WIDE_REFRESH set "VICTORY_WIDE_REFRESH=1"
 rem ==============================================================================
 rem 5. VRAM Allocations for 8 GB GPUs (RTX 4060 / 5060)
 rem ==============================================================================
-rem - CARD_BUFFERS_MB=1024 keeps scratch neural upscaler & compute buffers in VRAM,
-rem   avoiding heavy GPU-to-CPU copy-backs.
+rem - CARD_BUFFERS_MB=768 keeps scratch compute buffers in VRAM without over-allocating.
 rem - LEVELS_ON_DEMAND=1 allocates card memory only for texture mip levels the title holds,
 rem   saving ~2.5 - 3.0 GB of VRAM.
-rem - CARD_ROOM_FOR_TARGETS_MB=2048 guarantees room for all render targets and G-buffer.
+rem - CARD_ROOM_FOR_TARGETS_MB=2560 guarantees dedicated VRAM for all render targets and G-buffer.
+rem - TEXTURE_ROOM_PERCENT=88 prevents VRAM overflow into shared system RAM across PCIe.
 rem - WAIT_RESIDENT=0 eliminates the 15-second cumulative residency stall on memory allocation.
 if not defined VICTORY_WAIT_RESIDENT set "VICTORY_WAIT_RESIDENT=0"
 if not defined VICTORY_LEVELS_ON_DEMAND set "VICTORY_LEVELS_ON_DEMAND=1"
 if not defined VICTORY_LEVELS_MIN_KB set "VICTORY_LEVELS_MIN_KB=4096"
 if not defined VICTORY_CARD_BUFFERS_MIN_KB set "VICTORY_CARD_BUFFERS_MIN_KB=64"
-if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=1024"
-if not defined VICTORY_TEXTURE_BUDGET_MB set "VICTORY_TEXTURE_BUDGET_MB=4096"
+if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=768"
 if not defined VICTORY_READBACK_POOL set "VICTORY_READBACK_POOL=1"
-if not defined VICTORY_CARD_ROOM_FOR_TARGETS_MB set "VICTORY_CARD_ROOM_FOR_TARGETS_MB=2048"
-if not defined VICTORY_TEXTURE_ROOM_PERCENT set "VICTORY_TEXTURE_ROOM_PERCENT=90"
+if not defined VICTORY_CARD_ROOM_FOR_TARGETS_MB set "VICTORY_CARD_ROOM_FOR_TARGETS_MB=2560"
+if not defined VICTORY_TEXTURE_ROOM_PERCENT set "VICTORY_TEXTURE_ROOM_PERCENT=88"
 
 rem ==============================================================================
 rem 6. Hybrid CPU Thread Scheduling (Intel Core i5-13400F: 6 P-Cores + 4 E-Cores)
