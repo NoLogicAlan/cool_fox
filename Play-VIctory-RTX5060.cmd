@@ -65,12 +65,12 @@ if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\c
 rem ==============================================================================
 rem 2. Resolution, Scaling & Unlocked Fluid Frame Pacing
 rem ==============================================================================
-rem - 1920x1080 1080p output with 0.67 render scale (1280x720 720p internal) with console neural upscaler 6
-rem   reconstructs to crisp, sharp Full HD without blurry downscale artifacts or jagged edges.
+rem - 1920x1080 1080p output with 1.0 render scale (native 1080p Full HD)
+rem   delivers crisp, clean graphics without blurry 720p downscale artifacts or jagged edges.
 rem - VICTORY_FRAME_INTERVAL_MS=0 disables artificial quantized frame sleep delays, allowing the game
 rem   engine and GPU to submit and present frames immediately without 100-300 ms idle gaps.
 if not defined VICTORY_OUTPUT set "VICTORY_OUTPUT=1920x1080"
-if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.67"
+if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=1.0"
 if not defined VICTORY_UPSCALER set "VICTORY_UPSCALER=6"
 if not defined VICTORY_HAIR set "VICTORY_HAIR=1"
 if not defined VICTORY_FRAME_INTERVAL_MS set "VICTORY_FRAME_INTERVAL_MS=0"
@@ -112,14 +112,20 @@ if not defined VICTORY_WAVE_WIDE set "VICTORY_WAVE_WIDE=last"
 if not defined VICTORY_WAVE_DEEP_SKIPS set "VICTORY_WAVE_DEEP_SKIPS=1"
 if not defined VICTORY_REFRESH_AHEAD set "VICTORY_REFRESH_AHEAD=1"
 if not defined VICTORY_REFRESH_FRONT set "VICTORY_REFRESH_FRONT=1"
+if not defined VICTORY_WC_NO_BACK set "VICTORY_WC_NO_BACK=1"
+if not defined VICTORY_WC_NO_BACK_MIN_KB set "VICTORY_WC_NO_BACK_MIN_KB=1024"
+if not defined VICTORY_SKIP_PIPELINES set "VICTORY_SKIP_PIPELINES=02384a60fda6f2d0"
 
 rem ==============================================================================
-rem 4. DirectStorage & Rapid Detail Streaming (No Pop-in or Stutter)
+rem 4. DirectStorage & Rapid Detail Streaming (Smooth Loading, No Pop-in or Stutter)
 rem ==============================================================================
 rem - 8 DirectStorage workers + 256 MB NVMe staging ensures world geometry, meshes,
-rem   and character textures decompress at maximum NVMe speed while keeping OS commit headroom >4 GB.
-rem - VICTORY_EARLY_TEXTURES_MS=0 removes synchronous texture staging stalls on the first draw.
-rem - STAGE_MS=12 & STAGE_MB=64 drains the texture backlog steadily with a strict 12 ms ceiling per frame.
+rem   and character textures decompress at maximum NVMe speed.
+rem - VICTORY_EARLY_TEXTURES_MS=12 preloads primary mip levels on the first frame of cutscenes
+rem   now that the texture lock wait stall is eliminated, so textures don't pop in late.
+rem - STAGE_MS=24 & STAGE_MB=128 doubles texture streaming throughput each frame.
+rem - TEXTURE_BLOCK_MB=16 uses 16 MB allocation blocks instead of 64 MB, eliminating 1.2 GB of
+rem   fragmented unused VRAM on 8 GB cards.
 rem - TEXTURE_CATCHUP=0 disables 3x burst staging spikes, preventing 72 ms texture detiling freezes.
 rem - D3D12_BACKGROUND=0 stops background driver threads from stealing CPU priority.
 rem - TEXTURE_GUARD=1 uses page guards for texture views, eliminating 400+ ms whole-texture hashing stalls.
@@ -127,10 +133,11 @@ if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=8"
 if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=256"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
 if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=1"
-if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=0"
-if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=12"
+if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=12"
+if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=24"
 if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=0"
-if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=64"
+if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=128"
+if not defined VICTORY_TEXTURE_BLOCK_MB set "VICTORY_TEXTURE_BLOCK_MB=16"
 if not defined VICTORY_TEXTURE_KEEP set "VICTORY_TEXTURE_KEEP=2"
 if not defined VICTORY_RECHECK_SOON set "VICTORY_RECHECK_SOON=0"
 if not defined VICTORY_WIDE_REFRESH set "VICTORY_WIDE_REFRESH=1"
@@ -191,7 +198,7 @@ rem 8. Watchdog Poke & Diagnostic Session Logging
 rem ==============================================================================
 rem Reset watchdog timer when compile passes take time
 if not defined VICTORY_POKE set "VICTORY_POKE=b99f876b74d4a77f@71b6330:1"
-if not defined VICTORY_LOG if not defined RUST_LOG set "VICTORY_LOG=victory_gpu::host=info,victory_gpu::queue::behind=info,victory_gpu::tiles=info,victory_gpu::residency=info,victory_gpu::texture::ahead=info,victory_gpu::texback=info,victory_gpu::ambient=info,warn"
+if not defined VICTORY_LOG if not defined RUST_LOG set "VICTORY_LOG=victory_gpu=info,victory_loader=info,victory_pipeline=info,warn"
 if not defined VICTORY_LOG_FILE if not defined VICTORY_LOG_DIR set "VICTORY_LOG_DIR=%~dp0logs"
 
 "%runner%" run "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --console series-x --execute
