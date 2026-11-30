@@ -110,6 +110,8 @@ if not defined VICTORY_PIPELINE_BOOK set "VICTORY_PIPELINE_BOOK=1"
 if not defined VICTORY_UPLOAD_AHEAD set "VICTORY_UPLOAD_AHEAD=1"
 if not defined VICTORY_WAVE_WIDE set "VICTORY_WAVE_WIDE=last"
 if not defined VICTORY_WAVE_DEEP_SKIPS set "VICTORY_WAVE_DEEP_SKIPS=1"
+if not defined VICTORY_REFRESH_AHEAD set "VICTORY_REFRESH_AHEAD=1"
+if not defined VICTORY_REFRESH_FRONT set "VICTORY_REFRESH_FRONT=1"
 
 rem ==============================================================================
 rem 4. DirectStorage & Rapid Detail Streaming (No Pop-in or Stutter)
@@ -162,7 +164,7 @@ if not defined VICTORY_LAND_THREADS set "VICTORY_LAND_THREADS=4"
 if not defined VICTORY_UNDER_THREADS set "VICTORY_UNDER_THREADS=4"
 if not defined VICTORY_VIEW_THREADS set "VICTORY_VIEW_THREADS=4"
 if not defined VICTORY_PIPELINE_WORKERS set "VICTORY_PIPELINE_WORKERS=6"
-if not defined VICTORY_WIDE_SPIN set "VICTORY_WIDE_SPIN=0"
+if not defined VICTORY_WIDE_SPIN set "VICTORY_WIDE_SPIN=50"
 
 rem ==============================================================================
 rem 7. Renderer Ports & Multi-Threaded Command List Translation
