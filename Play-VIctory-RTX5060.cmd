@@ -105,16 +105,20 @@ rem - 6 DirectStorage workers + 512 MB NVMe staging prevents cutscene and world 
 rem - VICTORY_D3D12_BACKGROUND=0 stops background shader recompiler threads from starving CPU cores.
 rem - VICTORY_TEXTURE_GUARD=0 eliminates pixelated colour-noise artifacts on skin/decals.
 rem - STAGE_MS=16 caps texture detiling per frame to 16 ms, stopping 80-160 ms frame hitches.
+rem - TEXTURE_CATCHUP=0 strictly caps open-world staging time to 16 ms (prevents 3x time tripling in dense areas).
 rem - STAGE_MB=64 stages up to 64 MB progressively per frame without choking CPU submission.
+rem - WIDE_REFRESH=1 enforces parallel host-copy refreshes across CPU cores.
 if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=6"
 if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=512"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
 if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=0"
 if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=10"
 if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=16"
+if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=0"
 if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=64"
 if not defined VICTORY_TEXTURE_KEEP set "VICTORY_TEXTURE_KEEP=2"
 if not defined VICTORY_RECHECK_SOON set "VICTORY_RECHECK_SOON=0"
+if not defined VICTORY_WIDE_REFRESH set "VICTORY_WIDE_REFRESH=1"
 
 rem ==============================================================================
 rem 5. VRAM Allocations for 8 GB GPUs (RTX 4060 / 5060)
