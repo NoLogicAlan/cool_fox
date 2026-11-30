@@ -43,10 +43,10 @@ if not defined VICTORY_AMBIENT_MARCH set "VICTORY_AMBIENT_MARCH=0.3"
 if not defined VICTORY_AMBIENT_SHADE set "VICTORY_AMBIENT_SHADE=0.0,0.0"
 if not defined VICTORY_AMBIENT_SETTLE set "VICTORY_AMBIENT_SETTLE=100,1.5"
 if not defined VICTORY_AMBIENT_MOST set "VICTORY_AMBIENT_MOST=2.0"
-rem AMBIENT_FLOOR=0.10 fills bounce-lit interior rooms (e.g. prologue prison cell) to prevent pitch black walls
-if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.10"
-rem World geometry & room wall rendering (prevents scissor-culling from cutting away interior room walls)
-if not defined VICTORY_SCISSOR_TEST set "VICTORY_SCISSOR_TEST=full"
+rem AMBIENT_FLOOR=0.20 fills bounce-lit interior rooms (e.g. prologue prison cell & hallways)
+if not defined VICTORY_AMBIENT_FLOOR set "VICTORY_AMBIENT_FLOOR=0.20"
+rem World geometry & room wall rendering (leave default: full scissors overwrites interior room walls with outdoor sky)
+rem set "VICTORY_SCISSOR_TEST=full"
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"
 rem DirectStorage streaming & staging (accelerates geometry/wall streaming to eliminate missing cutscene walls)
 rem 768 MB staging buffer (was 512) prevents frame-22-style texture stripe corruption under heavy streaming load
