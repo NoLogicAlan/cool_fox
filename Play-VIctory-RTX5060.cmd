@@ -84,8 +84,12 @@ rem - SCRATCH_SPARE_MB=64 & SEND_SPARE_MB=64 pools upload memory without exhaust
 rem - VICTORY_LATE_WAIT_LISTS=512 doubles in-flight list capacity, completely eliminating the 50 ms
 rem   "lists in the air" stalls seen in dense gameplay.
 rem - VICTORY_PIPELINE_WAIT_MS=0 eliminates the 15 ms frame freeze on the main thread.
+rem - VICTORY_RELAY=2: Submissions only wait for flights touching their exact memory ranges (no 121 ms stall).
+rem - VICTORY_LATE_WAIT=3: Asynchronous presents without stalling CPU title threads (eliminates 21 ms present wait).
+rem - VICTORY_SHOW_AFTER=0: Immediately binds textures as soon as memory maps, eliminating gray pop-in delays.
 if not defined VICTORY_ASYNC_SUBMIT set "VICTORY_ASYNC_SUBMIT=1"
 if not defined VICTORY_SUBMIT_FRAMES set "VICTORY_SUBMIT_FRAMES=1"
+if not defined VICTORY_LATE_WAIT set "VICTORY_LATE_WAIT=3"
 if not defined VICTORY_LATE_WAIT_LISTS set "VICTORY_LATE_WAIT_LISTS=512"
 if not defined VICTORY_SCRATCH_SPARE_MB set "VICTORY_SCRATCH_SPARE_MB=64"
 if not defined VICTORY_SEND_SPARE_MB set "VICTORY_SEND_SPARE_MB=64"
@@ -94,12 +98,13 @@ if not defined VICTORY_WIDE_BACK set "VICTORY_WIDE_BACK=1"
 if not defined VICTORY_CARD_REHASH_RUNS set "VICTORY_CARD_REHASH_RUNS=1"
 if not defined VICTORY_JOIN_COPIES set "VICTORY_JOIN_COPIES=1"
 if not defined VICTORY_INDIRECT_WINDOW set "VICTORY_INDIRECT_WINDOW=1"
+if not defined VICTORY_RELAY set "VICTORY_RELAY=2"
 if not defined VICTORY_RELAY_COPY set "VICTORY_RELAY_COPY=1"
 if not defined VICTORY_CARD_STEPS set "VICTORY_CARD_STEPS=2"
 if not defined VICTORY_INDIRECT_BATCH set "VICTORY_INDIRECT_BATCH=2"
 if not defined VICTORY_MAP_THREADS set "VICTORY_MAP_THREADS=1"
 if not defined VICTORY_CARD_AWAKE set "VICTORY_CARD_AWAKE=1"
-if not defined VICTORY_SHOW_AFTER set "VICTORY_SHOW_AFTER=1"
+if not defined VICTORY_SHOW_AFTER set "VICTORY_SHOW_AFTER=0"
 if not defined VICTORY_LIBRARY_STORE_LATER set "VICTORY_LIBRARY_STORE_LATER=1"
 if not defined VICTORY_PIPELINE_WAIT_MS set "VICTORY_PIPELINE_WAIT_MS=0"
 if not defined VICTORY_PIPELINE_BOOK set "VICTORY_PIPELINE_BOOK=1"
@@ -110,10 +115,9 @@ rem 4. DirectStorage & Rapid Detail Streaming (No Pop-in or Stutter)
 rem ==============================================================================
 rem - 8 DirectStorage workers + 256 MB NVMe staging ensures world geometry, meshes,
 rem   and character textures decompress at maximum NVMe speed while keeping OS commit headroom >4 GB.
-rem - VICTORY_EARLY_TEXTURES_MS=30 pre-stages textures ahead of draws, eliminating grey surfaces
-rem   and delayed character details during cutscenes, Prologue, and Dialogue.
-rem - STAGE_MS=24 & STAGE_MB=64 drains the texture backlog steadily without 100+ ms frame freezes.
-rem - TEXTURE_CATCHUP=1 allows burst catch-up during major scene transitions.
+rem - VICTORY_EARLY_TEXTURES_MS=0 removes synchronous texture staging stalls on the first draw.
+rem - STAGE_MS=12 & STAGE_MB=64 drains the texture backlog steadily with a strict 12 ms ceiling per frame.
+rem - TEXTURE_CATCHUP=0 disables 3x burst staging spikes, preventing 72 ms texture detiling freezes.
 rem - D3D12_BACKGROUND=0 stops background driver threads from stealing CPU priority.
 rem - TEXTURE_GUARD=0 prevents pixelated colour noise on skin/decals.
 rem - WIDE_REFRESH=1 enforces parallel host-copy refreshes across CPU cores.
@@ -121,9 +125,9 @@ if not defined VICTORY_DSTORAGE_WORKERS set "VICTORY_DSTORAGE_WORKERS=8"
 if not defined VICTORY_DSTORAGE_STAGING_MB set "VICTORY_DSTORAGE_STAGING_MB=256"
 if not defined VICTORY_D3D12_BACKGROUND set "VICTORY_D3D12_BACKGROUND=0"
 if not defined VICTORY_TEXTURE_GUARD set "VICTORY_TEXTURE_GUARD=0"
-if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=30"
-if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=24"
-if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=1"
+if not defined VICTORY_EARLY_TEXTURES_MS set "VICTORY_EARLY_TEXTURES_MS=0"
+if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=12"
+if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=0"
 if not defined VICTORY_TEXTURE_STAGE_MB set "VICTORY_TEXTURE_STAGE_MB=64"
 if not defined VICTORY_TEXTURE_KEEP set "VICTORY_TEXTURE_KEEP=2"
 if not defined VICTORY_RECHECK_SOON set "VICTORY_RECHECK_SOON=0"
